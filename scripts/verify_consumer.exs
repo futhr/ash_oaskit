@@ -46,7 +46,7 @@ try do
     case mode do
       "minimum" ->
         [
-          ash: "3.38.1",
+          ash: "3.40.0",
           spark: "2.7.6",
           decimal: "3.1.2",
           oaskit: "0.18.0",
