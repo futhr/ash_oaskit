@@ -4,6 +4,8 @@ defmodule AshOaskit.Generators.InfoBuilderTest do
 
   alias AshOaskit.Generators.InfoBuilder
 
+  doctest InfoBuilder
+
   describe "build_info/1" do
     test "builds info with title and default version" do
       info = InfoBuilder.build_info(title: "Pet Store")
@@ -112,15 +114,12 @@ defmodule AshOaskit.Generators.InfoBuilderTest do
     test "generates tags from domain resources" do
       tags = InfoBuilder.build_tags([AshOaskit.Test.Blog])
 
-      tag_names = Enum.map(tags, & &1.name)
-      assert "Post" in tag_names
+      assert tags == [%{name: "Post"}, %{name: "Comment"}]
     end
 
-    test "deduplicates tags by name" do
-      tags = InfoBuilder.build_tags([AshOaskit.Test.Blog, AshOaskit.Test.Blog])
-
-      tag_names = Enum.map(tags, & &1.name)
-      assert tag_names == Enum.uniq(tag_names)
+    test "preserves the first occurrence of resources shared by domains" do
+      tags = InfoBuilder.build_tags([AshOaskit.Test.Blog, AshOaskit.Test.SimpleDomain])
+      assert tags == [%{name: "Post"}, %{name: "Comment"}]
     end
 
     test "returns empty list for empty domains" do

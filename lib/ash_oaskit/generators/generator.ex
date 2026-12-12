@@ -1,30 +1,9 @@
 defmodule AshOaskit.Generators.Generator do
   @moduledoc """
-  Main OpenAPI specification generator.
+  Builds an OpenAPI document from Ash domains and optional Phoenix routes.
 
-  This module orchestrates the generation of complete OpenAPI specifications
-  from Ash domains, delegating to specialized builders for each section.
-
-  ## Overview
-
-  The generator produces a complete OpenAPI document with:
-
-  - **openapi** - Version string ("3.0.3" or "3.1.0")
-  - **info** - API metadata (title, version, description)
-  - **servers** - Server URLs for the API
-  - **paths** - All operations organized by path
-  - **components** - Reusable schemas
-  - **tags** - Resource groupings
-  - **security** - Optional security requirements
-
-  ## Module Delegation
-
-  The generator delegates to focused builders:
-
-  - `InfoBuilder` - Info object, servers, and tags
-  - `PathBuilder` - Paths and operations
-  - `PhoenixIntrospection` - Controller route extraction (optional)
-  - `ComponentsBuilder` - Schemas (internal to this module)
+  The generator gathers routes once and shares them with the path and schema
+  builders so request bodies and their components use the same action inputs.
 
   ## Usage
 
@@ -45,63 +24,38 @@ defmodule AshOaskit.Generators.Generator do
   | `:security` | list | Security requirements |
   | `:router` | module | Phoenix router for controller introspection |
   | `:modify_open_api` | function or MFA | Post-processing hook for spec customization |
+  | `:group_by` | `:resource`, `:domain` or `:custom` | How to tag operations |
   | `:resource_scope` | `:all` or `:routed` | Which resources seed schemas and tags (default `:all`) |
 
   ## Resource scope
 
-  With the default `:all`, every resource of every listed domain
-  contributes a schema and a tag — including resources no route exposes.
-  With `:routed`, only resources that contribute at least one JSON:API
-  route seed the components; the schema builder still pulls relationship
-  and embedded destinations in transitively, so the output is exactly the
-  closure the served paths reference. Use `:routed` when listed domains
-  contain internal resources whose shape should not appear in a public
-  spec.
+  `:all` starts with every resource in the listed domains. `:routed` starts
+  with resources that contribute JSON:API routes. In both cases the schema
+  builder follows relationships and embedded resources to include referenced
+  schemas. Resource tags use the starting set. Domain tags use the listed
+  domains.
   """
 
+  alias AshOaskit.Config
   alias AshOaskit.Generators.InfoBuilder
   alias AshOaskit.Generators.PathBuilder
   alias AshOaskit.PhoenixIntrospection
   alias AshOaskit.RouteGathering
   alias AshOaskit.SchemaBuilder
   alias AshOaskit.SpecModifier
+  alias AshOaskit.TagBuilder
 
   require Logger
 
   @type opts :: keyword()
 
   @doc """
-  Generate an OpenAPI specification from the given domains.
+  Builds the document before key normalization. Use `AshOaskit.spec/1`
+  for the final string-keyed document.
 
-  ## Parameters
-
-  - `domains` - List of Ash domain modules to include in the spec
-  - `opts` - Generation options (see module docs)
-
-  ## Returns
-
-  A complete OpenAPI specification as a map.
-
-  ## Examples
-
-      iex> Generator.generate([MyApp.Blog], version: "3.1")
-      %{
-        "openapi" => "3.1.0",
-        "info" => %{"title" => "API", "version" => "1.0.0"},
-        "servers" => [%{"url" => "/"}],
-        "paths" => %{...},
-        "components" => %{"schemas" => %{...}},
-        "tags" => [%{"name" => "Post"}, ...]
-      }
-
-      # With Phoenix router for controller routes
-      iex> Generator.generate([MyApp.Blog], version: "3.1", router: MyAppWeb.Router)
-
-      # With post-processing hook
-      iex> Generator.generate([MyApp.Blog],
-      ...>   version: "3.1",
-      ...>   modify_open_api: fn spec -> Map.put(spec, "x-custom", true) end
-      ...> )
+      iex> raw = Generator.generate([AshOaskit.Test.Blog], version: "3.1")
+      ...> {raw.openapi, raw.tags}
+      {"3.1.0", [%{name: "Post"}, %{name: "Comment"}]}
   """
   @spec generate(list(module()), opts()) :: map()
   def generate(domains, opts) do
@@ -109,7 +63,7 @@ defmodule AshOaskit.Generators.Generator do
 
     opts =
       Keyword.put_new_lazy(opts, :group_by, fn ->
-        AshOaskit.TagBuilder.get_default_grouping(domains)
+        TagBuilder.get_default_grouping(domains)
       end)
 
     version = Keyword.fetch!(opts, :version)
@@ -125,7 +79,7 @@ defmodule AshOaskit.Generators.Generator do
       security: Keyword.get(opts, :security),
       externalDocs: Keyword.get(opts, :external_docs)
     }
-    |> reject_nil_values()
+    |> Map.reject(fn {_, value} -> is_nil(value) end)
     |> apply_modify_hook(opts)
     |> validate_local_schema_refs!()
   end
@@ -167,14 +121,6 @@ defmodule AshOaskit.Generators.Generator do
       else: AshOaskit.ErrorSchemas.add_error_components(components)
   end
 
-  # :all seeds every resource of every domain; :routed seeds only the
-  # resources that contribute at least one JSON:API route. Relationship
-  # and embedded destinations are pulled in transitively by the schema
-  # builder either way, so :routed yields the closure the paths reference.
-  defp seed_resources(domains, :all) do
-    Enum.flat_map(domains, &get_domain_resources/1)
-  end
-
   defp prepare_context(domains, opts) do
     opts =
       Keyword.put_new_lazy(opts, :route_pairs, fn ->
@@ -184,7 +130,7 @@ defmodule AshOaskit.Generators.Generator do
     Keyword.put_new_lazy(opts, :seed_resources, fn ->
       case Keyword.get(opts, :resource_scope, :all) do
         :all ->
-          Enum.uniq(seed_resources(domains, :all))
+          domains |> Enum.flat_map(&Config.domain_resources/1) |> Enum.uniq()
 
         :routed ->
           opts
@@ -212,17 +158,13 @@ defmodule AshOaskit.Generators.Generator do
   defp body_bearing_route?(%{type: :route, method: method}), do: method not in [:get, :delete]
   defp body_bearing_route?(_), do: false
 
-  # Builds all tags from domains and optionally from router
   defp build_all_tags(domains, opts) do
     domain_tags =
-      opts
-      |> Keyword.fetch!(:seed_resources)
-      |> InfoBuilder.build_resource_tags()
-
-    domain_tags =
-      if Keyword.get(opts, :group_by) in [:domain, :custom],
-        do: AshOaskit.TagBuilder.build_tags(domains, opts),
-        else: domain_tags
+      if Keyword.get(opts, :group_by) in [:domain, :custom] do
+        TagBuilder.build_tags(domains, opts)
+      else
+        opts |> Keyword.fetch!(:seed_resources) |> InfoBuilder.build_resource_tags()
+      end
 
     controller_tags =
       case Keyword.get(opts, :router) do
@@ -266,17 +208,5 @@ defmodule AshOaskit.Generators.Generator do
     components = spec[:components] || spec["components"] || %{}
     SchemaBuilder.validate_refs!(spec, components[:schemas] || components["schemas"] || %{})
     spec
-  end
-
-  # Gets all resources from a domain
-  defp get_domain_resources(domain) do
-    Ash.Domain.Info.resources(domain)
-  end
-
-  # Removes nil values from a map
-  defp reject_nil_values(map) do
-    map
-    |> Enum.reject(fn {_, v} -> is_nil(v) end)
-    |> Map.new()
   end
 end

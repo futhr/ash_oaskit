@@ -4,13 +4,22 @@ defmodule AshOaskit.TagBuilderTest do
   use ExUnit.Case, async: true
 
   alias AshOaskit.TagBuilder
+  alias AshOaskit.Test.Blog
+  alias AshOaskit.Test.Publishing
 
-  # Mock resources for testing - using empty modules since we only need module references
-  defmodule MockPost do
+  defmodule Reports do
+    @moduledoc false
+    use Ash.Domain, validate_config_inclusion?: false, extensions: [AshJsonApi.Domain]
+
+    json_api do
+      open_api do
+        tag "Sales Reports"
+        group_by :domain
+      end
+    end
   end
 
-  defmodule MockComment do
-  end
+  doctest TagBuilder
 
   describe "build_tag/3" do
     test "builds tag with name only" do
@@ -66,8 +75,8 @@ defmodule AshOaskit.TagBuilderTest do
 
   describe "domain_tag_name/1" do
     test "extracts last module segment" do
-      assert TagBuilder.domain_tag_name(AshOaskit.Test.Blog) == "Blog"
-      assert TagBuilder.domain_tag_name(AshOaskit.Test.Publishing) == "Publishing"
+      assert TagBuilder.domain_tag_name(Blog) == "Blog"
+      assert TagBuilder.domain_tag_name(Publishing) == "Publishing"
     end
 
     test "handles deeply nested modules" do
@@ -91,8 +100,7 @@ defmodule AshOaskit.TagBuilderTest do
     test "handles missing resource gracefully" do
       route = %{}
 
-      result = TagBuilder.operation_tag(route)
-      assert is_binary(result) or is_nil(result)
+      assert TagBuilder.operation_tag(route) == nil
     end
   end
 
@@ -105,34 +113,32 @@ defmodule AshOaskit.TagBuilderTest do
       assert tags == ["Post"]
     end
 
-    test "returns list for domain grouping" do
-      route = %{resource: MyApp.Blog.Post}
+    test "uses the configured tag of the route domain" do
+      route = %{domain: Reports, resource: AshOaskit.Test.Post}
 
-      tags = TagBuilder.operation_tags(route, group_by: :resource)
-
-      assert is_list(tags)
-      assert [_] = tags
+      for grouping <- [:domain, :custom] do
+        assert TagBuilder.operation_tags(route, group_by: grouping) == ["Sales Reports"]
+      end
     end
   end
 
   describe "build_resource_tags/2" do
     test "returns empty list for empty domains" do
-      tags = TagBuilder.build_resource_tags([])
-
-      assert tags == []
+      assert TagBuilder.build_resource_tags([]) == []
     end
 
-    test "includes descriptions by default" do
-      # We can't easily test with real domains, but we can test the function signature
-      tags = TagBuilder.build_resource_tags([], true)
-
-      assert is_list(tags)
+    test "sorts and deduplicates resources shared by domains" do
+      assert TagBuilder.build_resource_tags([Blog, AshOaskit.Test.SimpleDomain]) == [
+               %{name: "Comment", description: "Operations on Comment resources"},
+               %{name: "Post", description: "Operations on Post resources"}
+             ]
     end
 
-    test "excludes descriptions when requested" do
-      tags = TagBuilder.build_resource_tags([], false)
-
-      assert is_list(tags)
+    test "omits descriptions when requested" do
+      assert TagBuilder.build_resource_tags([Blog], false) == [
+               %{name: "Comment"},
+               %{name: "Post"}
+             ]
     end
   end
 
@@ -143,110 +149,58 @@ defmodule AshOaskit.TagBuilderTest do
       assert tags == []
     end
 
-    test "creates tag for each domain" do
-      tags =
-        TagBuilder.build_domain_tags(
-          [AshOaskit.Test.Blog, AshOaskit.Test.Publishing],
-          false
-        )
-
-      assert [_, _] = tags
-      tag_names = Enum.map(tags, & &1[:name])
-      assert "Blog" in tag_names
-      assert "Publishing" in tag_names
-    end
-
-    test "sorts tags alphabetically" do
-      tags =
-        TagBuilder.build_domain_tags(
-          [AshOaskit.Test.Publishing, AshOaskit.Test.Blog],
-          false
-        )
-
-      tag_names = Enum.map(tags, & &1[:name])
-      assert tag_names == ["Blog", "Publishing"]
-    end
-
-    test "removes duplicate domain names" do
-      tags =
-        TagBuilder.build_domain_tags(
-          [AshOaskit.Test.Blog, AshOaskit.Test.Blog],
-          false
-        )
-
-      assert [_] = tags
-    end
-
-    test "includes descriptions when requested" do
-      tags = TagBuilder.build_domain_tags([AshOaskit.Test.Blog], true)
-
-      assert [_] = tags
-      assert tags |> hd() |> Map.get(:description) == "Blog domain operations"
+    test "sorts unique tags by their configured name" do
+      assert TagBuilder.build_domain_tags([Reports, Blog, Reports, Publishing], false) == [
+               %{name: "Blog"},
+               %{name: "Publishing"},
+               %{name: "Sales Reports"}
+             ]
     end
   end
 
   describe "build_custom_tags/2" do
     test "returns empty list for empty domains" do
-      tags = TagBuilder.build_custom_tags([])
-
-      assert tags == []
+      assert TagBuilder.build_custom_tags([]) == []
     end
 
-    test "falls back to domain name when no custom tag configured" do
-      tags = TagBuilder.build_custom_tags([AshOaskit.Test.Blog], false)
-
-      assert [_] = tags
-      assert hd(tags)[:name] == "Blog"
+    test "uses the configured name or falls back to the domain name" do
+      assert TagBuilder.build_custom_tags([Reports, Blog], false) == [
+               %{name: "Blog"},
+               %{name: "Sales Reports"}
+             ]
     end
   end
 
   describe "build_tags/2" do
-    test "defaults to resource grouping" do
-      tags = TagBuilder.build_tags([])
+    test "defaults to resources unless the first domain sets a grouping" do
+      assert TagBuilder.build_tags([Blog], include_descriptions: false) == [
+               %{name: "Comment"},
+               %{name: "Post"}
+             ]
 
-      assert is_list(tags)
+      assert TagBuilder.build_tags([Reports, Blog], include_descriptions: false) == [
+               %{name: "Blog"},
+               %{name: "Sales Reports"}
+             ]
     end
 
-    test "respects group_by: :domain option" do
-      tags = TagBuilder.build_tags([AshOaskit.Test.Blog], group_by: :domain)
-
-      tag_names = Enum.map(tags, & &1[:name])
-      assert "Blog" in tag_names
+    test "explicit resource grouping overrides the domain setting" do
+      assert TagBuilder.build_tags([Reports, Blog],
+               group_by: :resource,
+               include_descriptions: false
+             ) ==
+               [%{name: "Comment"}, %{name: "Post"}]
     end
 
-    test "respects group_by: :resource option" do
-      tags = TagBuilder.build_tags([], group_by: :resource)
+    test "domain and custom descriptions use the resolved name" do
+      for grouping <- [:domain, :custom] do
+        assert TagBuilder.build_tags([Reports, Blog], group_by: grouping) == [
+                 %{name: "Blog", description: "Blog domain operations"},
+                 %{name: "Sales Reports", description: "Sales Reports domain operations"}
+               ]
 
-      assert is_list(tags)
-    end
-
-    test "respects group_by: :custom option" do
-      tags = TagBuilder.build_tags([AshOaskit.Test.Blog], group_by: :custom)
-
-      assert is_list(tags)
-    end
-
-    test "respects include_descriptions option" do
-      tags_with =
-        TagBuilder.build_tags([AshOaskit.Test.Blog],
-          group_by: :domain,
-          include_descriptions: true
-        )
-
-      tags_without =
-        TagBuilder.build_tags([AshOaskit.Test.Blog],
-          group_by: :domain,
-          include_descriptions: false
-        )
-
-      # With descriptions
-      unless Enum.empty?(tags_with) do
-        assert Map.has_key?(hd(tags_with), :description)
-      end
-
-      # Without descriptions
-      unless Enum.empty?(tags_without) do
-        refute Map.has_key?(hd(tags_without), :description)
+        assert TagBuilder.build_tags([Reports], group_by: grouping, include_descriptions: false) ==
+                 [%{name: "Sales Reports"}]
       end
     end
   end
@@ -258,7 +212,7 @@ defmodule AshOaskit.TagBuilderTest do
 
     test "returns :resource as default" do
       # Without AshJsonApi config, should default to :resource
-      assert TagBuilder.get_default_grouping([AshOaskit.Test.Blog]) == :resource
+      assert TagBuilder.get_default_grouping([Blog]) == :resource
     end
   end
 
@@ -344,43 +298,19 @@ defmodule AshOaskit.TagBuilderTest do
   end
 
   describe "build_tags_with_docs/2" do
-    test "adds external docs to tags when base_url provided" do
-      tags =
-        TagBuilder.build_tags_with_docs([AshOaskit.Test.Blog],
-          group_by: :domain,
-          base_url: "https://docs.example.com"
-        )
-
-      unless Enum.empty?(tags) do
-        tag = hd(tags)
-        assert Map.has_key?(tag, :externalDocs)
-        assert String.contains?(tag[:externalDocs][:url], "https://docs.example.com")
-      end
+    test "builds a lowercase slug from a configured tag with spaces" do
+      assert [
+               %{
+                 name: "Sales Reports",
+                 externalDocs: %{url: "https://docs.example.com/sales-reports"}
+               }
+             ] =
+               TagBuilder.build_tags_with_docs([Reports], base_url: "https://docs.example.com")
     end
 
-    test "does not add external docs when base_url not provided" do
-      tags = TagBuilder.build_tags_with_docs([AshOaskit.Test.Blog], group_by: :domain)
-
-      unless Enum.empty?(tags) do
-        tag = hd(tags)
-        # May or may not have externalDocs depending on other config
-        # Just verify it doesn't crash
-        assert is_map(tag)
-      end
-    end
-
-    test "creates URL-friendly slugs" do
-      tags =
-        TagBuilder.build_tags_with_docs([AshOaskit.Test.Blog],
-          group_by: :domain,
-          base_url: "https://docs.example.com"
-        )
-
-      unless Enum.empty?(tags) do
-        tag = hd(tags)
-        url = tag[:externalDocs][:url]
-        assert url == String.downcase(url)
-      end
+    test "omits external docs without a base URL" do
+      assert TagBuilder.build_tags_with_docs([Blog], group_by: :domain) ==
+               [%{name: "Blog", description: "Blog domain operations"}]
     end
   end
 
@@ -411,72 +341,26 @@ defmodule AshOaskit.TagBuilderTest do
   end
 
   describe "with real Ash domains" do
-    test "build_resource_tags with real domain" do
-      tags = TagBuilder.build_resource_tags([AshOaskit.Test.Publishing], true)
-
-      assert is_list(tags)
-      # Publishing domain has Author, Article, Review, Tag, Category, ArticleTag
-      refute Enum.empty?(tags)
-      # Tags should have names
-      for tag <- tags do
-        assert is_binary(tag[:name])
-      end
-    end
-
-    test "build_resource_tags without descriptions" do
-      tags = TagBuilder.build_resource_tags([AshOaskit.Test.Publishing], false)
-
-      for tag <- tags do
-        refute Map.has_key?(tag, :description)
-      end
-    end
-
-    test "build_tags with real domain defaults to resource grouping" do
-      tags = TagBuilder.build_tags([AshOaskit.Test.Publishing])
-
-      assert is_list(tags)
-      refute Enum.empty?(tags)
-    end
-
-    test "build_tags_with_docs with real domain" do
+    test "adds a documentation URL to every resource tag" do
       tags =
-        TagBuilder.build_tags_with_docs(
-          [AshOaskit.Test.Publishing],
-          base_url: "https://api.example.com/docs"
-        )
+        TagBuilder.build_tags_with_docs([Publishing], base_url: "https://api.example.com/docs")
+
+      assert Enum.map(tags, & &1.name) == ~w(Article ArticleTag Author Category Review Tag)
 
       for tag <- tags do
-        assert Map.has_key?(tag, :externalDocs)
-        assert String.starts_with?(tag[:externalDocs][:url], "https://api.example.com/docs")
+        assert tag.externalDocs.url == "https://api.example.com/docs/#{String.downcase(tag.name)}"
       end
     end
 
-    test "operation_tag with domain grouping" do
-      route = %{resource: AshOaskit.Test.Article}
-
-      tag = TagBuilder.operation_tag(route, group_by: :domain)
-
-      assert is_binary(tag) or is_nil(tag)
-    end
-
-    test "operation_tag with custom grouping" do
-      route = %{resource: AshOaskit.Test.Article}
-
-      tag = TagBuilder.operation_tag(route, group_by: :custom)
-
-      assert is_binary(tag)
-    end
-
-    test "build_custom_tags with real domain" do
-      tags = TagBuilder.build_custom_tags([AshOaskit.Test.Publishing], true)
-
-      assert is_list(tags)
-      assert [_] = tags
-      assert hd(tags)[:name] == "Publishing"
+    test "resolves the domain from the resource when the route has no domain" do
+      for grouping <- [:domain, :custom] do
+        assert TagBuilder.operation_tag(%{resource: AshOaskit.Test.Article}, group_by: grouping) ==
+                 "Publishing"
+      end
     end
 
     test "get_default_grouping with real domain" do
-      result = TagBuilder.get_default_grouping([AshOaskit.Test.Publishing])
+      result = TagBuilder.get_default_grouping([Publishing])
 
       assert result == :resource
     end
@@ -484,10 +368,8 @@ defmodule AshOaskit.TagBuilderTest do
 
   describe "integration scenarios" do
     test "building tags for multi-domain API" do
-      domains = [AshOaskit.Test.Blog, AshOaskit.Test.Publishing, AshOaskit.Test.SimpleDomain]
+      domains = [Blog, Publishing, AshOaskit.Test.SimpleDomain]
 
-      # Resource grouping would show individual resources
-      # Domain grouping shows domains
       domain_tags = TagBuilder.build_tags(domains, group_by: :domain)
 
       assert length(domain_tags) == 3
@@ -499,7 +381,7 @@ defmodule AshOaskit.TagBuilderTest do
 
     test "merging generated and custom tags for documentation" do
       generated =
-        TagBuilder.build_domain_tags([AshOaskit.Test.Blog, AshOaskit.Test.Publishing], true)
+        TagBuilder.build_domain_tags([Blog, Publishing], true)
 
       custom = [
         %{
@@ -524,26 +406,12 @@ defmodule AshOaskit.TagBuilderTest do
       assert blog[:description] == "Custom blog description with more detail"
       assert Map.has_key?(blog, :externalDocs)
     end
-
-    test "operation tagging consistency" do
-      route = %{resource: AshOaskit.Test.Post}
-
-      # Same route should get same tag regardless of how we call it
-      tag1 = TagBuilder.operation_tag(route, group_by: :resource)
-      tags_list = TagBuilder.operation_tags(route, group_by: :resource)
-
-      assert tag1 == hd(tags_list)
-    end
   end
 
   describe "edge cases" do
-    test "resource domain tag when domain is nil" do
-      # Route with resource that might not have a domain configured
+    test "resolves the domain of a resource with a different JSON:API type" do
       route = %{resource: AshOaskit.Test.NoTypeResource}
-
-      tag = TagBuilder.operation_tag(route, group_by: :domain)
-
-      assert is_binary(tag)
+      assert TagBuilder.operation_tag(route, group_by: :domain) == "EdgeCaseDomain"
     end
 
     test "resource_tag_name returns nil for nil" do
@@ -566,23 +434,6 @@ defmodule AshOaskit.TagBuilderTest do
       tags = TagBuilder.operation_tags(route, group_by: :domain)
 
       assert tags == ["NoDomainResource"]
-    end
-  end
-
-  describe "resource grouping with Blog domain" do
-    test "resource grouping creates one tag per resource" do
-      tags = TagBuilder.build_tags([AshOaskit.Test.Blog], group_by: :resource)
-      names = Enum.map(tags, & &1[:name])
-      assert "Post" in names
-      assert "Comment" in names
-    end
-  end
-
-  describe "domain grouping tag for Author resource" do
-    test "operation_tag with :domain grouping returns domain name for Author" do
-      route = %{resource: AshOaskit.Test.Author}
-      tag = TagBuilder.operation_tag(route, group_by: :domain)
-      assert tag == "Publishing"
     end
   end
 end

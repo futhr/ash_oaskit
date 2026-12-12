@@ -1,57 +1,14 @@
 defmodule AshOaskit.TagBuilder do
   @moduledoc """
-  Builds OpenAPI tags for organizing operations in the specification.
+  Groups operations under OpenAPI tags.
 
-  This module provides functions to generate tags and assign operations to tags
-  based on different grouping strategies. Tags help organize operations in
-  documentation tools like Swagger UI and Redoc.
+  `:resource` uses the resource display name. Both `:domain` and `:custom`
+  use the domain's JSON:API `open_api` tag, falling back to the last part
+  of the domain module name. For example, `MyApp.Blog` yields `"Blog"`
+  unless the domain sets a tag.
 
-  ## Grouping Strategies
-
-  ### By Resource (Default)
-  Groups operations by the Ash resource they operate on:
-  ```
-  Posts:
-    - GET /posts
-    - POST /posts
-    - GET /posts/{id}
-  Comments:
-    - GET /comments
-    - POST /comments
-  ```
-
-  ### By Domain
-  Groups operations by the Ash domain they belong to:
-  ```
-  Blog:
-    - GET /posts
-    - POST /posts
-    - GET /comments
-  Shop:
-    - GET /products
-    - POST /orders
-  ```
-
-  ### By Custom Tag
-  Uses custom tags defined in the resource or domain configuration.
-
-  ## Configuration
-
-  Tag configuration can come from:
-  - `AshJsonApi.Domain.Info.tag/1` - Domain-level tag override
-  - `AshJsonApi.Domain.Info.group_by/1` - Grouping strategy
-  - Resource name (default fallback)
-
-  ## Usage
-
-      # Build tags grouped by resource
-      AshOaskit.TagBuilder.build_tags(domains, group_by: :resource)
-
-      # Build tags grouped by domain
-      AshOaskit.TagBuilder.build_tags(domains, group_by: :domain)
-
-      # Get tag for an operation
-      AshOaskit.TagBuilder.operation_tag(route, group_by: :resource)
+  `build_tags/2` sorts tags by name. When no grouping is given, it reads
+  the first domain's setting and defaults to `:resource`.
   """
 
   alias AshOaskit.Config
@@ -67,16 +24,18 @@ defmodule AshOaskit.TagBuilder do
 
   ## Examples
 
-      iex> AshOaskit.TagBuilder.build_tags([MyApp.Blog], group_by: :resource)
+      iex> AshOaskit.TagBuilder.build_tags([AshOaskit.Test.Blog], group_by: :resource)
       [
-        %{name: "Post", description: "Operations on Post resources"},
-        %{name: "Comment", description: "Operations on Comment resources"}
+        %{name: "Comment", description: "Operations on Comment resources"},
+        %{name: "Post", description: "Operations on Post resources"}
       ]
 
-      iex> AshOaskit.TagBuilder.build_tags([MyApp.Blog, MyApp.Shop], group_by: :domain)
+      iex> AshOaskit.TagBuilder.build_tags([AshOaskit.Test.Blog, AshOaskit.Test.Publishing],
+      ...>   group_by: :domain
+      ...> )
       [
         %{name: "Blog", description: "Blog domain operations"},
-        %{name: "Shop", description: "Shop domain operations"}
+        %{name: "Publishing", description: "Publishing domain operations"}
       ]
   """
   @spec build_tags(list(module()), keyword()) :: list(map())
@@ -98,16 +57,16 @@ defmodule AshOaskit.TagBuilder do
 
   ## Examples
 
-      iex> AshOaskit.TagBuilder.build_resource_tags([MyApp.Blog])
-      [%{name: "Post"}, %{name: "Comment"}]
+      iex> AshOaskit.TagBuilder.build_resource_tags([AshOaskit.Test.Blog], false)
+      [%{name: "Comment"}, %{name: "Post"}]
   """
   @spec build_resource_tags(list(module()), boolean()) :: list(map())
   def build_resource_tags(domains, include_descriptions \\ true) do
     domains
-    |> Enum.flat_map(&get_domain_resources/1)
+    |> Enum.flat_map(&Config.domain_resources/1)
     |> Enum.map(fn resource ->
       name = resource_tag_name(resource)
-      build_tag(name, resource_description(resource, include_descriptions))
+      build_tag(name, resource_description(name, include_descriptions))
     end)
     |> Enum.uniq_by(& &1[:name])
     |> Enum.sort_by(& &1[:name])
@@ -120,10 +79,10 @@ defmodule AshOaskit.TagBuilder do
 
   ## Examples
 
-      iex> AshOaskit.TagBuilder.build_domain_tags([MyApp.Blog, MyApp.Shop])
+      iex> AshOaskit.TagBuilder.build_domain_tags([AshOaskit.Test.Blog, AshOaskit.Test.Publishing])
       [
         %{name: "Blog", description: "Blog domain operations"},
-        %{name: "Shop", description: "Shop domain operations"}
+        %{name: "Publishing", description: "Publishing domain operations"}
       ]
   """
   @spec build_domain_tags(list(module()), boolean()) :: list(map())
@@ -131,34 +90,18 @@ defmodule AshOaskit.TagBuilder do
     domains
     |> Enum.map(fn domain ->
       name = domain_tag_name(domain)
-      description = domain_description(domain, include_descriptions)
-      build_tag(name, description)
+      build_tag(name, domain_description(name, include_descriptions))
     end)
     |> Enum.uniq_by(& &1[:name])
     |> Enum.sort_by(& &1[:name])
   end
 
   @doc """
-  Builds tags based on custom configuration.
-
-  Uses `tag` configuration from AshJsonApi domain info if available,
-  falls back to domain name.
-
-  ## Examples
-
-      iex> AshOaskit.TagBuilder.build_custom_tags([MyApp.Blog])
-      [%{name: "Custom Tag Name"}]
+  Builds tags for `:custom` grouping using the same domain overrides as `build_domain_tags/2`.
   """
   @spec build_custom_tags(list(module()), boolean()) :: list(map())
   def build_custom_tags(domains, include_descriptions \\ true) do
-    domains
-    |> Enum.map(fn domain ->
-      name = Config.domain_tag(domain) || domain_tag_name(domain)
-      description = domain_description(domain, include_descriptions)
-      build_tag(name, description)
-    end)
-    |> Enum.uniq_by(& &1[:name])
-    |> Enum.sort_by(& &1[:name])
+    build_domain_tags(domains, include_descriptions)
   end
 
   @doc """
@@ -166,19 +109,19 @@ defmodule AshOaskit.TagBuilder do
 
   ## Options
 
-  - `:group_by` - Grouping strategy: `:resource` or `:domain`. Defaults to `:resource`.
+  - `:group_by` - Grouping strategy: `:resource`, `:domain` or `:custom`. Defaults to `:resource`.
 
   ## Examples
 
-      iex> route = %{resource: MyApp.Blog.Post}
+      iex> route = %{resource: AshOaskit.Test.Post}
       ...> AshOaskit.TagBuilder.operation_tag(route, group_by: :resource)
       "Post"
 
-      iex> route = %{resource: MyApp.Blog.Post}
+      iex> route = %{resource: AshOaskit.Test.Post, domain: AshOaskit.Test.Blog}
       ...> AshOaskit.TagBuilder.operation_tag(route, group_by: :domain)
       "Blog"
   """
-  @spec operation_tag(map(), keyword()) :: String.t()
+  @spec operation_tag(map(), keyword()) :: String.t() | nil
   def operation_tag(route, opts \\ []) do
     group_by = Keyword.get(opts, :group_by, :resource)
     resource = Map.get(route, :resource)
@@ -198,11 +141,11 @@ defmodule AshOaskit.TagBuilder do
 
   ## Examples
 
-      iex> route = %{resource: MyApp.Blog.Post}
+      iex> route = %{resource: AshOaskit.Test.Post}
       ...> AshOaskit.TagBuilder.operation_tags(route)
       ["Post"]
   """
-  @spec operation_tags(map(), keyword()) :: list(String.t())
+  @spec operation_tags(map(), keyword()) :: list(String.t() | nil)
   def operation_tags(route, opts \\ []) do
     [operation_tag(route, opts)]
   end
@@ -242,7 +185,7 @@ defmodule AshOaskit.TagBuilder do
 
   ## Examples
 
-      iex> AshOaskit.TagBuilder.get_default_grouping([MyApp.Blog])
+      iex> AshOaskit.TagBuilder.get_default_grouping([AshOaskit.Test.Blog])
       :resource
   """
   @spec get_default_grouping(list(module())) :: atom()
@@ -253,14 +196,11 @@ defmodule AshOaskit.TagBuilder do
   end
 
   @doc """
-  Extracts the tag name from a resource module.
-
-  Returns the last segment of the module name in PascalCase for
-  human-readable tag names.
+  Returns the resource display name, using its JSON:API type when available.
 
   ## Examples
 
-      iex> AshOaskit.TagBuilder.resource_tag_name(MyApp.Blog.Post)
+      iex> AshOaskit.TagBuilder.resource_tag_name(AshOaskit.Test.Post)
       "Post"
   """
   @spec resource_tag_name(module() | nil) :: String.t() | nil
@@ -275,7 +215,7 @@ defmodule AshOaskit.TagBuilder do
 
   ## Examples
 
-      iex> AshOaskit.TagBuilder.domain_tag_name(MyApp.Blog)
+      iex> AshOaskit.TagBuilder.domain_tag_name(AshOaskit.Test.Blog)
       "Blog"
   """
   @spec domain_tag_name(module()) :: String.t()
@@ -296,7 +236,7 @@ defmodule AshOaskit.TagBuilder do
       iex> generated = [%{name: "Posts"}, %{name: "Comments"}]
       ...> custom = [%{name: "Posts", description: "Custom description"}]
       ...> AshOaskit.TagBuilder.merge_tags(generated, custom)
-      [%{name: "Posts", description: "Custom description"}, %{name: "Comments"}]
+      [%{name: "Comments"}, %{name: "Posts", description: "Custom description"}]
   """
   @spec merge_tags(list(map()), list(map())) :: list(map())
   def merge_tags(generated_tags, custom_tags) do
@@ -324,16 +264,14 @@ defmodule AshOaskit.TagBuilder do
 
   ## Examples
 
-      iex> AshOaskit.TagBuilder.build_tags_with_docs([MyApp.Blog],
-      ...>   base_url: "https://docs.example.com"
-      ...> )
-      [
-        %{
-          name: "Post",
-          description: "Operations on Post resources",
-          externalDocs: %{url: "https://docs.example.com/post"}
-        }
-      ]
+      iex> [tag] =
+      ...>   AshOaskit.TagBuilder.build_tags_with_docs([AshOaskit.Test.Blog],
+      ...>     group_by: :domain,
+      ...>     base_url: "https://docs.example.com"
+      ...>   )
+      ...>
+      ...> tag.externalDocs.url
+      "https://docs.example.com/blog"
   """
   @spec build_tags_with_docs(list(module()), keyword()) :: list(map())
   def build_tags_with_docs(domains, opts \\ []) do
@@ -353,28 +291,13 @@ defmodule AshOaskit.TagBuilder do
     end
   end
 
-  # Private helper functions
-
-  @spec get_domain_resources(module()) :: list(module())
-  defp get_domain_resources(domain) do
-    Ash.Domain.Info.resources(domain)
-  end
-
-  @spec resource_description(module(), boolean()) :: String.t() | nil
+  @spec resource_description(String.t(), boolean()) :: String.t() | nil
   defp resource_description(_, false), do: nil
+  defp resource_description(name, true), do: "Operations on #{name} resources"
 
-  defp resource_description(resource, true) do
-    name = resource_tag_name(resource)
-    "Operations on #{name} resources"
-  end
-
-  @spec domain_description(module(), boolean()) :: String.t() | nil
+  @spec domain_description(String.t(), boolean()) :: String.t() | nil
   defp domain_description(_, false), do: nil
-
-  defp domain_description(domain, true) do
-    name = domain_tag_name(domain)
-    "#{name} domain operations"
-  end
+  defp domain_description(name, true), do: "#{name} domain operations"
 
   @spec get_resource_domain_tag(module()) :: String.t()
   defp get_resource_domain_tag(resource) do

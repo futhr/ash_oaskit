@@ -7,6 +7,8 @@ defmodule AshOaskit.Generators.GeneratorTest do
 
   alias AshOaskit.Generators.Generator
 
+  doctest Generator
+
   describe "generate/2 with modify_open_api hook" do
     test "applies function hook" do
       spec =
