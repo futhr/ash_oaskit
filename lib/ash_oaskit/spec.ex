@@ -2,8 +2,8 @@ defmodule AshOaskit.Spec do
   @moduledoc """
   Runtime support and behaviour for spec modules defined with `use AshOaskit`.
 
-  A spec module turns a set of Ash domains into a long-lived OpenAPI
-  spec that integrates with the whole `Oaskit` toolchain:
+  Define a module once and call `MyAppWeb.ApiSpec.spec/0` wherever you
+  need its OpenAPI document.
 
       defmodule MyAppWeb.ApiSpec do
         use AshOaskit,
@@ -12,17 +12,10 @@ defmodule AshOaskit.Spec do
           api_version: "1.0.0"
       end
 
-  `use AshOaskit` implements the `Oaskit` behaviour, so the module
-  gains, with no extra code:
-
-  - **Caching** — the generated spec is stored in `:persistent_term`
-    for reuse; concurrent misses can generate more than once
-  - **Serving** — `Oaskit.SpecController` can serve it as JSON or
-    render a Redoc UI
-  - **Request validation** — `Oaskit.Plugs.SpecProvider` +
-    `Oaskit.Plugs.ValidateRequest` work for hand-written Phoenix
-    controllers documented alongside the Ash routes
-  - **Export** — `mix openapi.dump MyAppWeb.ApiSpec`
+  Pass the module to `AshOaskit.Router` to serve the document or run
+  `mix openapi.dump MyAppWeb.ApiSpec` to export it. The module implements
+  `Oaskit`, so you can also use it with `Oaskit.Plugs.SpecProvider` and
+  `Oaskit.Plugs.ValidateRequest` for documented Phoenix controllers.
 
   ## Options
 
@@ -48,8 +41,10 @@ defmodule AshOaskit.Spec do
 
   ## Customizing the spec
 
-  Override `c:modify_spec/1` to post-process the generated map (the
-  result is what gets cached):
+  Override `c:modify_spec/1` to customize the document before caching.
+  The built-in generator passes a normalized map with string keys.
+  Custom builders may return native keys. AshOaskit normalizes their
+  results and any edits made by the callback before caching.
 
       defmodule MyAppWeb.ApiSpec do
         use AshOaskit, domains: [MyApp.Blog]
@@ -62,24 +57,24 @@ defmodule AshOaskit.Spec do
         end
       end
 
-  All `Oaskit` callbacks remain overridable too — `cache/1` to swap the
-  cache backend, `cache_variant/0` to key the cache (e.g. per tenant),
-  and `jsv_opts/0` for validation tuning.
-
   ## Caching
 
-  The spec is cached in `:persistent_term` under
-  `{:ash_oaskit_cache, module, cache_variant}`. Two switches disable it:
+  By default Oaskit stores the document in `:persistent_term` under
+  `{:ash_oaskit_cache, module, cache_variant}`. Override `cache_variant/0`
+  for a bounded set of variants or `cache/1` to use another backend.
 
-  - per module: `use AshOaskit, cache: false, ...`
-  - globally at runtime: `config :ash_oaskit, cache_specs: false`
-    (recommended in `dev.exs` so code reloads regenerate the spec)
+  With the Oaskit application running, concurrent requests for the same
+  key normally share one build. A caller can generate its own document
+  if the wait times out. Keep callbacks safe to repeat.
+
+  Set `cache: false` on one module or use `config :ash_oaskit, cache_specs: false`
+  in `config/dev.exs` to bypass caching across the application. This lets
+  reloaded code take effect without restarting the VM.
 
   ## Dual-version output
 
-  An Oaskit spec module is one spec by contract. To serve OpenAPI 3.0
-  and 3.1 side by side, define two spec modules with different
-  `:version` options.
+  The cache key does not include `:version`. To serve OpenAPI 3.0 and 3.1
+  side by side, define two spec modules with different `:version` options.
   """
 
   @typedoc "Compile-time options accepted by `use AshOaskit`."

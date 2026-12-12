@@ -1,8 +1,7 @@
 # Spec Modules
 
-A spec module turns your Ash domains into a long-lived OpenAPI spec that
-plugs into the whole [oaskit](https://hexdocs.pm/oaskit) toolchain. It is
-the recommended way to use AshOaskit.
+A spec module gives your router, tests and export task a shared definition
+of the API. Define one module for each OpenAPI version you serve.
 
 ## Defining a spec module
 
@@ -15,12 +14,11 @@ defmodule MyAppWeb.ApiSpec do
 end
 ```
 
-`use AshOaskit` implements the `Oaskit` behaviour: `MyAppWeb.ApiSpec.spec/0`
-returns the generated spec map, cached in `:persistent_term` so requests can reuse
-it. Concurrent cache misses can run generation more than once; callbacks must not
-depend on being called exactly once.
+`use AshOaskit` implements the [Oaskit](https://hexdocs.pm/oaskit)
+behaviour. Call `MyAppWeb.ApiSpec.spec()` to get the document as a map
+with string keys. The first call builds it and later calls reuse it by default.
 
-All options:
+### Options
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
@@ -78,11 +76,14 @@ telemetry unless `redoc_config` sets `"disableTelemetry"`.
 
 ## Customizing the generated spec
 
-Override `modify_spec/1` — it runs after generation and its result is
-what gets cached. Results must be maps. They are normalized and checked for ambiguous
-JSON keys, invalid UTF-8 strings, and missing local component references before insertion. Failed generation
-does not populate the cache, and callback exceptions propagate. Full OpenAPI validation
-remains explicit through `AshOaskit.validate/1`:
+Override `modify_spec/1` to edit the document before caching. The built-in
+generator passes a normalized map with string keys. A custom
+`AshOaskit.SpecBuilder` can pass native keys to the callback.
+
+Return a map. AshOaskit checks the result for ambiguous JSON keys, invalid
+UTF-8 and missing local schema references. A raised exception propagates
+to the caller and leaves the cache empty for that key. Call
+`AshOaskit.validate/1` for full OpenAPI validation.
 
 ```elixir
 defmodule MyAppWeb.ApiSpec do
@@ -99,33 +100,36 @@ defmodule MyAppWeb.ApiSpec do
 end
 ```
 
-The `Oaskit` callbacks are also overridable:
-
-- `cache/1` — swap `:persistent_term` for another cache backend
-- `cache_variant/0` — key the cache, e.g. per tenant
-- `jsv_opts/0` — JSV validation options for request validation
-
 ## Caching in development
 
-`:persistent_term` survives code reloads, so a stale spec can linger in
-dev. Disable caching there:
+The default cache uses `:persistent_term`. Entries survive code reloads,
+so disable caching during development to see changes immediately.
 
 ```elixir
 # config/dev.exs
 config :ash_oaskit, cache_specs: false
 ```
 
-The switch is read at runtime on every call, so no recompilation is
-needed. A single module can also opt out with `use AshOaskit, cache: false`.
+The switch takes effect on the next call. Use `cache: false` on a single
+module to bypass the cache for that module. Neither setting clears existing
+entries.
 
-Use a bounded, application-controlled set of cache variants. Persistent terms do not
-expire automatically. Custom cache backends retain Oaskit's `cache/1` contract; the
-library cannot roll back a custom backend that writes and then reports an error.
+## Cache variants and concurrent calls
+
+The cache key includes the module and the result of `cache_variant/0`.
+Use a bounded set of variants because persistent terms do not expire.
+Override `cache/1` to supply a backend that supports eviction. A custom
+backend is responsible for handling its own failed writes.
+
+With the Oaskit application running, concurrent requests for the same key
+normally share a build. A caller that times out waiting can generate a
+document independently. The same can happen when Oaskit's registry is
+unavailable. Keep `modify_spec/1` safe to repeat.
 
 ## Dual-version output
 
-An Oaskit spec module is one spec by contract. To serve OpenAPI 3.0 and
-3.1 side by side, define two modules and register both:
+The cache key does not include `:version`. Register both modules with
+the router and list the default version first.
 
 ```elixir
 defmodule MyAppWeb.ApiSpecV31 do
@@ -151,5 +155,4 @@ use AshOaskit.Router,
 mix openapi.dump MyAppWeb.ApiSpec --pretty -o priv/static/openapi.json
 ```
 
-oaskit's dump task uses the exact spec your application serves —
-including `modify_spec/1` post-processing.
+The dump task calls the spec module, including its `modify_spec/1` callback.

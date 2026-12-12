@@ -1,262 +1,53 @@
 defmodule AshOaskit do
   @moduledoc """
-  OpenAPI specification generator for Ash Framework domains.
+  Generates OpenAPI 3.0 and 3.1 documents from Ash domains.
 
-  AshOaskit automatically generates OpenAPI 3.0 and 3.1 specifications from your
-  Ash domains by introspecting resources, attributes, actions, and AshJsonApi routes.
+  ## Generate a document
 
-  ## Spec Modules (Recommended)
+  Call `spec/1` to build a fresh map with string keys. Ash resources provide
+  component schemas. AshJsonApi routes and optional Phoenix controller
+  annotations supply the operations in `"paths"`.
 
-  Define a spec module with `use AshOaskit` to get a cached, oaskit-native
-  spec that plugs into the whole `Oaskit` toolchain:
+      spec = AshOaskit.spec(domains: [MyApp.Blog], version: "3.1")
+      {:ok, validated} = AshOaskit.validate(spec)
+
+  `:version` selects the OpenAPI format. `:api_version` sets the version
+  of your own API in `"info"`. Generation checks local schema references.
+  Call `validate/1` or `validate!/1` to validate the whole document.
+
+  ## Serve and export the same document
+
+  Define a spec module for each OpenAPI version you serve. The module
+  implements the `Oaskit` behaviour and caches the result of `modify_spec/1`.
 
       defmodule MyAppWeb.ApiSpec do
-        use AshOaskit,
-          domains: [MyApp.Blog, MyApp.Accounts],
-          title: "My API",
-          api_version: "1.0.0"
+        use AshOaskit, domains: [MyApp.Blog], title: "Blog API", api_version: "2.0.0"
+
+        @impl AshOaskit.Spec
+        def modify_spec(spec), do: Map.put(spec, "x-team", "Publishing")
       end
 
-  The module implements the `Oaskit` behaviour, which means:
+  In a Phoenix or Plug router, mount the module at `GET /openapi.json`.
 
-      # Serve it (JSON + Redoc UI) straight from your Phoenix router
-      get "/openapi.json", Oaskit.SpecController, spec: MyAppWeb.ApiSpec
-      get "/redoc", Oaskit.SpecController, redoc3: "/openapi.json"
+      use AshOaskit.Router, spec: MyAppWeb.ApiSpec, open_api: "/openapi"
 
-      # Or via the AshOaskit router macro
-      use AshOaskit.Router,
-        spec: MyAppWeb.ApiSpec,
-        open_api: "/openapi",
-        redoc3: "/redoc"
+  Run `mix openapi.dump MyAppWeb.ApiSpec --pretty -o openapi.json` to export
+  the document with the same customization. See `AshOaskit.Spec` for cache
+  settings and `AshOaskit.Router` for serving multiple versions.
 
-      # Export from the command line
-      mix openapi.dump MyAppWeb.ApiSpec
+  ## Choose which resources to include
 
-      # Validate requests in hand-written controllers documented
-      # alongside the Ash routes
-      plug Oaskit.Plugs.SpecProvider, spec: MyAppWeb.ApiSpec
-
-  The generated spec is cached in `:persistent_term` for reuse across requests.
-  Concurrent misses may run generation more than once. See `AshOaskit.Spec` for all
-  options, the `modify_spec/1` customization callback, and cache
-  controls.
-
-  ## Other Levels of Customization
-
-  ### 1. Router Macro (Simple)
-
-  For quick setup with standard endpoints:
-
-      # In your Phoenix router
-      scope "/api" do
-        pipe_through :api
-
-        use AshOaskit.Router,
-          domains: [MyApp.Blog, MyApp.Accounts],
-          open_api: "/docs/openapi",
-          title: "My API",
-          version: "1.0.0"
-      end
-
-  This automatically generates routes for both OpenAPI 3.0 and 3.1:
-
-      GET /api/docs/openapi.json      -> Default (3.1) spec
-      GET /api/docs/openapi/3.0.json  -> OpenAPI 3.0 spec
-      GET /api/docs/openapi/3.1.json  -> OpenAPI 3.1 spec
-
-  ### 2. Router Macro + Custom SpecBuilder
-
-  For customization (security schemes, feature flags, domain filtering):
-
-      use AshOaskit.Router,
-        spec_builder: MyApp.OpenApi.SpecBuilder,
-        domains: [MyApp.Blog],
-        open_api: "/openapi",
-        title: "My API"
-
-  Where `MyApp.OpenApi.SpecBuilder` implements `AshOaskit.SpecBuilder`:
-
-      defmodule MyApp.OpenApi.SpecBuilder do
-        @behaviour AshOaskit.SpecBuilder
-
-        @impl true
-        def spec(openapi_version, opts) do
-          AshOaskit.spec(
-            domains: opts[:domains],
-            version: openapi_version,
-            title: opts[:title]
-          )
-          |> add_security_schemes()
-          |> add_feature_flags()
-        end
-
-        defp add_security_schemes(spec) do
-          put_in(spec, ["components", "securitySchemes"], %{
-            "bearerAuth" => %{
-              "type" => "http",
-              "scheme" => "bearer",
-              "bearerFormat" => "JWT"
-            }
-          })
-        end
-
-        defp add_feature_flags(spec) do
-          Map.put(spec, "x-features", %{"beta" => true})
-        end
-      end
-
-  ### 3. Programmatic API (Advanced)
-
-  For complete control over routing and serving:
-
-      # Generate spec programmatically in your own controller
-      spec = AshOaskit.spec(
-        domains: [MyApp.Blog],
-        version: "3.1",
-        title: "My API"
-      )
-      |> add_custom_processing()
-
-  This is an escape hatch for edge cases not covered by the Router macro.
-
-  ## When to Use Which
-
-  | Use Case | Approach |
-  |----------|----------|
-  | Standard API documentation | Spec module (`use AshOaskit`) |
-  | Custom security schemes | Spec module + `modify_spec/1` |
-  | Feature flags / extensions | Spec module + `modify_spec/1` |
-  | Redoc UI / request validation / `mix openapi.dump` | Spec module |
-  | Version-specific domains | Two spec modules |
-  | Non-standard routing | Programmatic API |
-  | Complete custom control | Programmatic API |
-
-  ## Architecture Overview
-
-  ```
-  ┌────────────────┐
-  │   Ash Domain   │
-  │   (Resources)  │
-  └───────┬────────┘
-          │
-          ▼
-  ┌───────────────┐      ┌─────────────────┐
-  │    Config     │─────▶│   TypeMapper    │
-  │ (metadata)    │      │ (Ash -> JSON)   │
-  └───────┬───────┘      └────────┬────────┘
-          │                       │
-          ▼                       ▼
-  ┌───────────────┐      ┌─────────────────┐
-  │ SchemaBuilder │◀─────│  FilterBuilder  │
-  │ (components)  │      │  SortBuilder    │
-  └───────┬───────┘      │  QueryParams    │
-          │              └─────────────────┘
-          ▼
-  ┌───────────────┐      ┌─────────────────┐
-  │   Generator   │─────▶│  ResponseLinks  │
-  │  (v30/v31)    │      │  ResponseMeta   │
-  └───────┬───────┘      │  ErrorSchemas   │
-          │              └─────────────────┘
-          ▼
-  ┌───────────────┐
-  │  OpenAPI Spec │
-  │  (JSON/YAML)  │
-  └───────────────┘
-  ```
-
-  ## Features
-
-  - **Dual Version Support** - Generate OpenAPI 3.0 or 3.1 specifications
-  - **Automatic Schema Generation** - Extracts schemas from Ash resource attributes
-  - **AshJsonApi Integration** - Builds paths from AshJsonApi routes when available
-  - **JSON:API Compliance** - Generates proper JSON:API document structures
-  - **Type Mapping** - Comprehensive Ash type to JSON Schema conversion
-  - **Filter Support** - Generates filter parameter schemas from resource filters
-  - **Sort Support** - Generates sort parameter schemas from resource sorts
-  - **Pagination** - Handles offset, keyset, and cursor pagination styles
-  - **Relationships** - Proper handling of belongs_to, has_many, has_one
-  - **Router Macro** - Quick setup for serving specs in Phoenix
-  - **SpecBuilder Behaviour** - Customizable spec generation via behaviour
-  - **Plug Controller** - Flexible controller for custom configurations
-  - **Mix Task** - Generate spec files from the command line
-
-  ## Quick Start
-
-      # Generate OpenAPI 3.1 spec (default)
-      spec = AshOaskit.spec(domains: [MyApp.Blog])
-
-      # Generate OpenAPI 3.0 spec
-      spec = AshOaskit.spec_30(domains: [MyApp.Blog])
-
-      # With full options
-      spec = AshOaskit.spec(
-        domains: [MyApp.Blog, MyApp.Accounts],
-        title: "My API",
-        api_version: "2.0.0",
-        description: "Blog and Accounts API",
-        servers: ["https://api.example.com"]
-      )
-
-  ## Options
-
-  All functions accept these common options:
-
-    * `:domains` - List of Ash domains to include (required)
-    * `:version` - OpenAPI version: `"3.0"` or `"3.1"` (default: `"3.1"`)
-    * `:title` - API title (default: `"API"`)
-    * `:api_version` - API version string (default: `"1.0.0"`)
-    * `:description` - API description
-    * `:servers` - List of server URLs or server objects
-    * `:contact` - Contact information map with `:name`, `:email`, `:url`
-    * `:license` - License information map with `:name`, `:url`
-    * `:terms_of_service` - Terms of service URL
-    * `:security` - Security requirements list
-    * `:external_docs` - External documentation map
-
-  ## Configuration
-
-  Set defaults in your application config:
-
-      config :ash_oaskit,
-        version: "3.1",
-        title: "My API",
-        api_version: "1.0.0"
-
-  ## Mix Task
-
-  Generate spec files from the command line:
-
-      # Generate JSON spec
-      mix ash_oaskit.generate --domains MyApp.Blog --output openapi.json
-
-      # Generate YAML spec with options
-      mix ash_oaskit.generate \\
-        --domains MyApp.Blog,MyApp.Accounts \\
-        --output openapi.yaml \\
-        --format yaml \\
-        --title "My API" \\
-        --version 3.0
-
-  ## Module Overview
-
-  | Module | Purpose |
-  |--------|---------|
-  | `AshOaskit.Spec` | Spec module behaviour and runtime (`use AshOaskit`) |
-  | `AshOaskit.Router` | Router macro for quick Phoenix integration |
-  | `AshOaskit.SpecBuilder` | Behaviour for custom spec generation |
-  | `AshOaskit.SpecBuilder.Default` | Default SpecBuilder implementation |
-  | `AshOaskit.Controller` | Plug controller for serving specs |
-  | `AshOaskit.OpenApi` | Main entry point for spec generation |
-  | `AshOaskit.Config` | Configuration and domain introspection |
-  | `AshOaskit.TypeMapper` | Ash type to JSON Schema mapping |
-
-  See individual module documentation for detailed information.
+  The default `resource_scope: :all` includes schemas for every resource in
+  the listed domains. Use `resource_scope: :routed` to start with resources
+  that have JSON:API routes. Referenced relationships and embedded resources
+  can still contribute schemas. Request bodies follow the routed action's
+  accepted attributes and public arguments.
   """
 
   alias AshOaskit.OpenApi
 
   @doc """
-  Defines an oaskit-compatible spec module from Ash domains.
+  Defines an Oaskit-compatible spec module from Ash domains.
 
   Implements the `Oaskit` behaviour with a `spec/0` that generates (and
   caches) the OpenAPI spec for the configured domains, plus a default
@@ -309,10 +100,7 @@ defmodule AshOaskit do
   end
 
   @doc """
-  Generate an OpenAPI specification for the given domains.
-
-  This is the main entry point for generating OpenAPI specifications. It delegates
-  to `AshOaskit.OpenApi.spec/1` and supports both OpenAPI 3.0 and 3.1 versions.
+  Generates a fresh OpenAPI document for the given domains.
 
   ## Options
 
@@ -320,7 +108,9 @@ defmodule AshOaskit do
     * `:version` - OpenAPI version: "3.0" or "3.1" (default: "3.1")
     * `:title` - API title (default: "API")
     * `:api_version` - API version string (default: "1.0.0")
-    * `:servers` - List of server URLs
+    * `:servers` - List of server URLs or server objects
+    * `:group_by` - Tag operations by `:resource`, `:domain` or `:custom`
+    * `:resource_scope` - Start with `:all` or `:routed` resources
     * `:description` - API description
 
   ## Examples
@@ -349,8 +139,8 @@ defmodule AshOaskit do
 
   Convenience function that calls `spec/1` with `version: "3.0"`.
 
-  OpenAPI 3.0 uses `nullable: true` for optional fields and has some
-  differences in how types are represented compared to 3.1.
+  OpenAPI 3.0 uses `nullable: true` for simple fields that allow null.
+  The enclosing schema’s `required` list controls whether a field may be omitted.
 
   ## Examples
 
@@ -367,8 +157,7 @@ defmodule AshOaskit do
 
   Convenience function that calls `spec/1` with `version: "3.1"`.
 
-  OpenAPI 3.1 aligns more closely with JSON Schema and uses
-  `type: ["string", "null"]` for nullable fields.
+  OpenAPI 3.1 uses `type: ["string", "null"]` for a nullable string.
 
   ## Examples
 

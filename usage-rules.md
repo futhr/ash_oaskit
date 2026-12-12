@@ -1,21 +1,16 @@
 # AshOaskit Usage Rules
 
-OpenAPI specification generator for Ash Framework domains. Supports OpenAPI 3.0 and 3.1.
+Use a spec module when your application serves or exports the same
+document repeatedly. Use `AshOaskit.spec/1` for a fresh document.
 
-## Spec Modules (preferred)
+## Spec Modules
 
 ```elixir
-# Define a cached, oaskit-native spec module
 defmodule MyAppWeb.ApiSpec do
   use AshOaskit,
     domains: [MyApp.Blog],
     title: "My API",
     api_version: "1.0.0"
-end
-
-# Customize the generated spec (result is cached)
-defmodule MyAppWeb.ApiSpec do
-  use AshOaskit, domains: [MyApp.Blog]
 
   @impl AshOaskit.Spec
   def modify_spec(spec) do
@@ -24,28 +19,15 @@ defmodule MyAppWeb.ApiSpec do
     })
   end
 end
-
-# Serve it (Phoenix or Plug.Router) with optional Redoc 3 UI
-use AshOaskit.Router,
-  spec: MyAppWeb.ApiSpec,
-  open_api: "/openapi",
-  redoc3: "/redoc"
-
-# Dual version: two spec modules
-use AshOaskit.Router,
-  spec: [{"3.1", MyAppWeb.ApiSpecV31}, {"3.0", MyAppWeb.ApiSpecV30}],
-  open_api: "/openapi"
-
-# Export the exact served spec
-# mix openapi.dump MyAppWeb.ApiSpec --pretty -o openapi.json
 ```
 
-Rules:
-- The spec is cached in `:persistent_term`; disable in dev with `config :ash_oaskit, cache_specs: false` (or per module with `cache: false`).
-- One spec module = one OpenAPI version; define two modules for dual-version output.
-- Only `public? true` attributes/calculations/aggregates/relationships appear in specs.
-- Request body schemas follow the routed action's `accept` list plus its public arguments.
-- Use `resource_scope: :routed` when a listed domain contains internal resources that should not seed public schemas/tags.
+- A spec module caches the result of `modify_spec/1` by module and
+  `cache_variant/0`. Define a separate module for each OpenAPI version.
+- Response schemas use public fields and respect JSON:API visibility settings.
+- Request bodies follow the routed action's `accept` list and public arguments.
+- Use `resource_scope: :routed` to start with resources that contribute
+  JSON:API routes. Referenced relationships and embedded resources can
+  still add schemas.
 
 ## Programmatic API
 
@@ -55,7 +37,7 @@ AshOaskit.spec(domains: [MyApp.Blog])
 AshOaskit.spec_30(domains: [MyApp.Blog])  # Force 3.0
 AshOaskit.spec_31(domains: [MyApp.Blog])  # Force 3.1
 
-# Full options
+# The API version appears in info.version
 AshOaskit.spec(
   domains: [MyApp.Blog, MyApp.Accounts],
   version: "3.1",
@@ -65,7 +47,6 @@ AshOaskit.spec(
   servers: [%{"url" => "https://api.example.com"}],
   contact: %{"name" => "Support", "email" => "api@example.com"},
   license: %{"name" => "MIT"},
-  security: [%{"bearerAuth" => []}],
   resource_scope: :routed
 )
 ```
@@ -73,7 +54,7 @@ AshOaskit.spec(
 ## CLI
 
 ```bash
-# Preferred once a spec module exists:
+# Export the document from your spec module
 mix openapi.dump MyAppWeb.ApiSpec --pretty -o openapi.json
 
 mix ash_oaskit.generate -d MyApp.Blog -o openapi.json
@@ -83,21 +64,19 @@ mix ash_oaskit.generate --domains MyApp.Blog --title "My API" --api-version 1.0.
 
 ## Router Macro
 
+Mount the spec in Phoenix or `Plug.Router` before a catch-all route.
+Use `redoc3:` for Redoc 3 or `redoc:` for Redoc 2.
+
 ```elixir
-# Preferred: spec module mode (cached, supports redoc3: and Redoc 2 via redoc:)
 use AshOaskit.Router,
   spec: MyAppWeb.ApiSpec,
   open_api: "/openapi",
   redoc3: "/redoc"
-
-# Plug.Router — same options, place before catch-all `match _`
-
-# DEPRECATED (regenerates spec per request, warns at compile time):
-use AshOaskit.Router,
-  domains: [MyApp.Blog],
-  open_api: "/openapi",
-  title: "My API"
 ```
+
+For two versions, set `spec: [{"3.1", MyAppWeb.ApiSpecV31}, {"3.0", MyAppWeb.ApiSpecV30}]`.
+The first entry serves `/openapi.json`. Passing `domains:` directly to the
+router is deprecated and regenerates the spec on every request.
 
 ## Domain Setup
 
@@ -224,70 +203,11 @@ literal data. External references and anchors require the caller's full validato
 | array `:nil_items?` | Nullable item schema |
 | UUIDv7 `:strict?` | Version 7 UUID pattern |
 
-## Version Differences
+## Nullability and omission
 
-- **3.0**: `nullable: true` for nullable fields
-- **3.1**: `type: ["string", "null"]` for nullable fields (JSON Schema 2020-12)
-
-## Module Structure
-
-```
-lib/ash_oaskit.ex                              # Main API (spec, validate)
-lib/ash_oaskit/
-  open_api.ex                                  # Version routing
-  spec.ex                                      # Spec module behaviour (use AshOaskit)
-  open_api_controller.ex                       # Controller behaviour
-  phoenix_introspection.ex                     # Phoenix router extraction
-  router.ex                                    # Router macro
-  spec_builder.ex                              # SpecBuilder behaviour
-  spec_builder/default.ex                      # Default SpecBuilder
-  core/
-    config.ex                                  # AshJsonApi DSL reader
-    route_gathering.ex                         # Domain + resource route collection
-    path_utils.ex                              # Path param conversion
-    schema_ref.ex                              # $ref object builder
-    spec_modifier.ex                           # Post-generation hooks
-    type_mapper.ex                             # Ash → JSON Schema types
-  generators/
-    generator.ex                               # Main orchestrator
-    info_builder.ex                            # Info, servers, tags
-    path_builder.ex                            # Paths and operations
-    shared.ex                                  # Entry point (both versions)
-    v30.ex                                     # OpenAPI 3.0 entry
-    v31.ex                                     # OpenAPI 3.1 entry
-  parameters/
-    filter_builder.ex                          # Filter query params
-    query_parameters.ex                        # page, fields, include, sort
-    sort_builder.ex                            # Sort param schemas
-  resources/
-    included_resources.ex                      # Included array schemas
-    resource_identifier.ex                     # Type+id linkage
-    tag_builder.ex                             # Operation grouping tags
-  responses/
-    error_schemas.ex                           # JSON:API error responses
-    response_links.ex                          # Self, related, pagination links
-    response_meta.ex                           # Pagination meta schemas
-  routes/
-    relationship_routes.ex                     # Relationship endpoints
-    route_operations.ex                        # Operation object builder
-    route_responses.ex                         # Response schema builder
-  schemas/
-    embedded_schemas.ex                        # Embedded resource detection
-    nullable.ex                                # Version-aware nullable
-    property_builders.ex                       # Attrs/calcs/aggregates → schema
-    relationship_schemas.ex                    # Relationship linkage schemas
-    resource_schemas.ex                        # Resource schema generation
-    schema_builder.ex                          # Accumulator + cycle detection
-  support/
-    controller.ex                              # Phoenix controller
-    multipart_support.ex                       # File upload schemas
-    security.ex                                # Security schemes
-  router/
-    plug.ex                                    # Plug for serving specs
-mix/tasks/
-  ash_oaskit.generate.ex                       # CLI: mix ash_oaskit.generate
-  ash_oaskit.install.ex                        # CLI: mix ash_oaskit.install
-```
+For a nullable string, OpenAPI 3.0 uses `nullable: true` and OpenAPI 3.1
+uses `type: ["string", "null"]`. Check the enclosing schema's `required`
+list separately to determine whether a field may be omitted.
 
 ## Configuration
 
@@ -303,17 +223,16 @@ config :ash_oaskit, cache_specs: false
 
 ## Testing
 
+Check an operation and its schema alongside full document validation.
+This example uses the domain and resource above.
+
 ```elixir
-test "generates valid spec" do
-  spec = AshOaskit.spec(domains: [MyApp.Blog])
+test "the Blog API documents the posts collection" do
+  spec = MyAppWeb.ApiSpec.spec()
+
   assert spec["openapi"] == "3.1.0"
-  assert is_map(spec["paths"])
-  assert is_map(spec["components"]["schemas"])
+  assert spec["paths"]["/posts"]["get"]["responses"]["200"]
+  assert spec["components"]["schemas"]["PostAttributes"]["properties"]["title"]["type"] == "string"
+  assert {:ok, _} = AshOaskit.validate(spec)
 end
-```
-
-## Development
-
-```bash
-mix deps.get && mix test && mix check
 ```
