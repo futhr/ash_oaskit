@@ -4,29 +4,22 @@ defmodule AshOaskit.IntegrationTest do
   use ExUnit.Case, async: false
 
   describe "full spec generation" do
-    test "generates complete spec from real Ash domain" do
+    test "a domain without routes still provides its component schemas" do
       spec = AshOaskit.spec(domains: [AshOaskit.Test.SimpleDomain])
 
       assert spec["openapi"] == "3.1.0"
       assert is_map(spec["info"])
-      assert is_map(spec["paths"])
-      assert is_map(spec["components"])
-      assert is_map(spec["components"]["schemas"])
+      assert spec["paths"] == %{}
+      assert Map.has_key?(spec["components"]["schemas"], "PostResponse")
     end
 
-    test "spec is valid JSON that can be encoded and decoded" do
-      spec = AshOaskit.spec(domains: [AshOaskit.Test.SimpleDomain])
-
-      json = Jason.encode!(spec)
-      decoded = Jason.decode!(json)
-
-      # Structure should be preserved (note: atoms become strings after roundtrip)
-      assert decoded["openapi"] == "3.1.0"
-      assert is_map(decoded["info"])
-      assert is_map(decoded["paths"])
-      assert is_map(decoded["components"])
-
-      assert {:ok, _} = Jason.encode(decoded)
+    test "both OpenAPI versions preserve routed operations and schemas through JSON" do
+      for {version, expected} <- [{"3.0", "3.0.3"}, {"3.1", "3.1.0"}] do
+        spec = AshOaskit.spec(domains: [AshOaskit.Test.Blog], version: version)
+        assert spec["openapi"] == expected
+        assert spec["paths"]["/posts"]["get"]["responses"]["200"]
+        assert Jason.decode!(Jason.encode!(spec)) === spec
+      end
     end
 
     test "all $ref references resolve to existing schemas" do
@@ -34,17 +27,12 @@ defmodule AshOaskit.IntegrationTest do
 
       schemas = spec["components"]["schemas"]
 
-      # Find all $ref values in the spec
       refs = find_all_refs(spec)
+      assert "#/components/schemas/PostAttributes" in refs
 
-      # Each ref should point to an existing schema
-      Enum.each(refs, fn ref ->
-        # Refs look like "#/components/schemas/PostAttributes"
-        if String.starts_with?(ref, "#/components/schemas/") do
-          schema_name = String.replace_prefix(ref, "#/components/schemas/", "")
-          assert Map.has_key?(schemas, schema_name), "Missing schema: #{schema_name}"
-        end
-      end)
+      for "#/components/schemas/" <> name <- refs do
+        assert Map.has_key?(schemas, name), "Missing schema: #{name}"
+      end
     end
 
     test "spec includes resource schemas" do
@@ -69,6 +57,7 @@ defmodule AshOaskit.IntegrationTest do
 
       assert Map.has_key?(props, "title")
       assert Map.has_key?(props, "body")
+      refute Map.has_key?(props, "internal_notes")
     end
   end
 

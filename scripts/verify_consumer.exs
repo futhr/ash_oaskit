@@ -109,11 +109,12 @@ try do
       resource Consumer.Resource
     end
   end
-  for version <- ["3.0", "3.1"] do
+  for {version, expected} <- [{"3.0", "3.0.3"}, {"3.1", "3.1.0"}] do
     spec = AshOaskit.spec(domains: [Consumer.Domain], version: version)
     {:ok, _} = AshOaskit.validate(spec)
-    true = is_binary(Jason.encode!(spec))
-    #{if integrations?, do: ~s|true = Map.has_key?(spec["paths"], "/items")|, else: ~s|%{} = spec["paths"]|}
+    ^expected = spec["openapi"]
+    true = Jason.decode!(Jason.encode!(spec)) === spec
+    #{if integrations?, do: ~s|%{"get" => %{"responses" => %{"200" => _}}} = spec["paths"]["/items"]|, else: ~s|true = spec["paths"] == %{}|}
   end
 
   defmodule Consumer.ApiSpec do
