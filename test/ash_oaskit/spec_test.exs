@@ -7,7 +7,10 @@ defmodule AshOaskit.SpecTest do
 
   defmodule BoundarySpec do
     use AshOaskit, domains: [AshOaskit.Test.SimpleDomain]
+    @impl AshOaskit.Spec
     def modify_spec(spec), do: Process.get(:boundary_modifier, &Function.identity/1).(spec)
+
+    @impl Oaskit
     def cache_variant, do: Process.get(:boundary_variant)
   end
 
@@ -97,12 +100,18 @@ defmodule AshOaskit.SpecTest do
     end
   end
 
-  defmodule VariantSpec do
+  defmodule RawBuilder do
     @moduledoc false
-    use AshOaskit, domains: [AshOaskit.Test.Blog]
+    @behaviour AshOaskit.SpecBuilder
 
-    @impl Oaskit
-    def cache_variant, do: Process.get(:variant_spec_tenant)
+    @impl true
+    def spec(version, opts) do
+      %{
+        openapi: if(version == "3.0", do: "3.0.3", else: "3.1.0"),
+        info: %{title: "Custom", version: opts.version},
+        paths: %{}
+      }
+    end
   end
 
   defmodule BuilderSpec do
@@ -116,7 +125,7 @@ defmodule AshOaskit.SpecTest do
   end
 
   setup do
-    for module <- [BlogSpec, Blog30Spec, ModifiedSpec, VariantSpec] do
+    for module <- [BlogSpec, Blog30Spec, ModifiedSpec, UncachedSpec] do
       :persistent_term.erase({:ash_oaskit_cache, module, nil})
     end
 
@@ -150,15 +159,30 @@ defmodule AshOaskit.SpecTest do
   end
 
   describe "option validation" do
-    test "declared grouping options are accepted and forwarded to generation" do
-      for grouping <- [:resource, :domain, :custom] do
-        opts = [domains: [AshOaskit.Test.Blog], group_by: grouping, cache: false]
+    test "grouping determines document tags and operation tags in both versions" do
+      for {version, expected} <- [{"3.0", "3.0.3"}, {"3.1", "3.1.0"}],
+          {grouping, names, tag} <- [
+            {:resource, ["Post", "Comment"], "Post"},
+            {:domain, ["Blog"], "Blog"},
+            {:custom, ["Blog"], "Blog"}
+          ] do
+        opts = [
+          domains: [AshOaskit.Test.Blog],
+          version: version,
+          group_by: grouping,
+          cache: false
+        ]
+
         assert AshOaskit.Spec.validate_opts!(opts, BlogSpec) == opts
 
-        assert AshOaskit.Spec.build(BlogSpec, opts) ==
-                 AshOaskit.spec(domains: [AshOaskit.Test.Blog], group_by: grouping)
+        spec = AshOaskit.Spec.build(BlogSpec, opts)
+        assert spec["openapi"] == expected
+        assert Enum.map(spec["tags"], & &1["name"]) == names
+        assert spec["paths"]["/posts"]["get"]["tags"] == [tag]
       end
+    end
 
+    test "rejects unsupported grouping" do
       assert_raise ArgumentError, ~r/unsupported :group_by/, fn ->
         AshOaskit.Spec.validate_opts!(
           [domains: [AshOaskit.Test.Blog], group_by: :invalid],
@@ -244,8 +268,16 @@ defmodule AshOaskit.SpecTest do
     end
 
     test "config :ash_oaskit, cache_specs: false bypasses the cache globally" do
+      previous = Application.fetch_env(:ash_oaskit, :cache_specs)
+
+      on_exit(fn ->
+        case previous do
+          {:ok, value} -> Application.put_env(:ash_oaskit, :cache_specs, value)
+          :error -> Application.delete_env(:ash_oaskit, :cache_specs)
+        end
+      end)
+
       Application.put_env(:ash_oaskit, :cache_specs, false)
-      on_exit(fn -> Application.delete_env(:ash_oaskit, :cache_specs) end)
 
       key = {:ash_oaskit_cache, BlogSpec, nil}
       BlogSpec.spec()
@@ -253,19 +285,66 @@ defmodule AshOaskit.SpecTest do
       assert :persistent_term.get(key, :missing) == :missing
     end
 
-    test "cache_variant/0 keys the cache" do
-      Process.put(:variant_spec_tenant, :tenant_a)
-      on_exit(fn -> Process.delete(:variant_spec_tenant) end)
-      on_exit(fn -> :persistent_term.erase({:ash_oaskit_cache, VariantSpec, :tenant_a}) end)
+    test "cache_variant/0 isolates customized documents and reuses a previous variant" do
+      first = make_ref()
+      second = make_ref()
 
-      VariantSpec.spec()
+      for {variant, label} <- [{first, "one"}, {second, "two"}] do
+        key = {:ash_oaskit_cache, BoundarySpec, variant}
+        on_exit(fn -> :persistent_term.erase(key) end)
+        Process.put(:boundary_variant, variant)
+        Process.put(:boundary_modifier, &Map.put(&1, "x-tenant", label))
 
-      assert :persistent_term.get({:ash_oaskit_cache, VariantSpec, :tenant_a}, :missing) !=
-               :missing
+        spec = BoundarySpec.spec()
+        assert spec["x-tenant"] == label
+        assert {:ok, ^spec} = BoundarySpec.cache({:get, key})
+      end
+
+      Process.put(:boundary_variant, first)
+      Process.put(:boundary_modifier, fn _ -> flunk("rebuilt a cached variant") end)
+      assert BoundarySpec.spec()["x-tenant"] == "one"
     end
   end
 
   describe "modify_spec/1" do
+    test "an unchanged custom builder result still needs normalization" do
+      for {version, expected} <- [{"3.0", "3.0.3"}, {"3.1", "3.1.0"}] do
+        spec =
+          AshOaskit.Spec.build(BoundarySpec,
+            domains: [AshOaskit.Test.SimpleDomain],
+            version: version,
+            api_version: "2.0.0",
+            spec_builder: RawBuilder,
+            cache: false
+          )
+
+        assert spec === %{
+                 "openapi" => expected,
+                 "info" => %{"title" => "Custom", "version" => "2.0.0"},
+                 "paths" => %{},
+                 "components" => %{"schemas" => %{}}
+               }
+      end
+    end
+
+    test "a callback can change the numeric type of an extension" do
+      Process.put(:boundary_modifier, fn %{"x-count" => 1} = spec ->
+        Map.put(spec, "x-count", 1.0)
+      end)
+
+      for version <- ["3.0", "3.1"] do
+        spec =
+          AshOaskit.Spec.build(BoundarySpec,
+            domains: [AshOaskit.Test.SimpleDomain],
+            version: version,
+            modify_open_api: &Map.put(&1, "x-count", 1),
+            cache: false
+          )
+
+        assert spec["x-count"] === 1.0
+      end
+    end
+
     test "is applied to the generated spec and cached" do
       spec = ModifiedSpec.spec()
 
@@ -277,24 +356,18 @@ defmodule AshOaskit.SpecTest do
   end
 
   describe "oaskit integration" do
-    test "Oaskit.build_spec!/1 accepts generated specs end to end" do
-      # Proves the generated spec survives Oaskit's Normalizer and the
-      # JSV-based operation builder — the deep-alignment regression
-      assert {operations, _} = Oaskit.build_spec!(BlogSpec)
-      assert is_map(operations)
-      assert map_size(operations) > 0
+    test "Oaskit builds item and collection operations for both versions" do
+      for module <- [BlogSpec, Blog30Spec] do
+        assert {operations, _} = Oaskit.build_spec!(module)
+        assert Map.has_key?(operations, "get_post_read")
+        assert Map.has_key?(operations, "get_post_read_list")
+      end
     end
 
-    test "Oaskit.build_spec!/1 accepts 3.0 specs" do
-      assert {operations, _} = Oaskit.build_spec!(Blog30Spec)
-      assert map_size(operations) > 0
-    end
-
-    test "Oaskit.to_json!/1 renders the spec module" do
-      json = Oaskit.to_json!(BlogSpec)
-
-      assert json =~ ~s("openapi")
-      assert json =~ ~s(Blog API)
+    test "Oaskit.to_json!/1 renders the complete document" do
+      for module <- [BlogSpec, Blog30Spec] do
+        assert Jason.decode!(Oaskit.to_json!(module)) === module.spec()
+      end
     end
   end
 

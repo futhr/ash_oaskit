@@ -183,12 +183,17 @@ defmodule AshOaskit.Spec do
   end
 
   defp generate(module, opts) do
-    spec = validate_result!(generate_spec(opts), "spec builder for #{inspect(module)}")
+    builder = Keyword.get(opts, :spec_builder)
+    spec = validate_result!(generate_spec(builder, opts), "spec builder for #{inspect(module)}")
+    modified = validate_result!(module.modify_spec(spec), "#{inspect(module)}.modify_spec/1")
 
-    spec
-    |> module.modify_spec()
-    |> validate_result!("#{inspect(module)}.modify_spec/1")
-    |> AshOaskit.OpenApi.normalize_spec!()
+    # OpenApi.spec/1 already normalized and validated the built-in result.
+    # A custom builder can return native keys even when modify_spec/1 is a no-op.
+    if is_nil(builder) and modified === spec do
+      spec
+    else
+      AshOaskit.OpenApi.normalize_spec!(modified)
+    end
   end
 
   defp validate_result!(result, _) when is_map(result), do: result
@@ -196,27 +201,21 @@ defmodule AshOaskit.Spec do
   defp validate_result!(result, callback),
     do: raise(ArgumentError, "#{callback} must return a spec map, got: #{inspect(result)}")
 
-  # With a custom spec builder, go through the legacy SpecBuilder
-  # contract (where :version means the API version); otherwise call the
-  # generator directly with full option fidelity
-  defp generate_spec(opts) do
-    openapi_version = Keyword.get(opts, :version, "3.1")
+  defp generate_spec(nil, opts) do
+    opts
+    |> Keyword.take(@known_options -- [:spec_builder, :cache])
+    |> AshOaskit.OpenApi.spec()
+  end
 
-    case Keyword.get(opts, :spec_builder) do
-      nil ->
-        opts
-        |> Keyword.take(@known_options -- [:spec_builder, :cache])
-        |> AshOaskit.OpenApi.spec()
+  defp generate_spec(builder, opts) do
+    # SpecBuilder takes the OpenAPI version separately and the API version in opts.
+    builder_opts =
+      opts
+      |> Keyword.drop([:spec_builder, :cache, :version, :api_version])
+      |> Keyword.put(:version, Keyword.get(opts, :api_version, "1.0.0"))
+      |> Map.new()
 
-      builder ->
-        builder_opts =
-          opts
-          |> Keyword.drop([:spec_builder, :cache, :version, :api_version])
-          |> Keyword.put(:version, Keyword.get(opts, :api_version, "1.0.0"))
-          |> Map.new()
-
-        builder.spec(openapi_version, builder_opts)
-    end
+    builder.spec(Keyword.get(opts, :version, "3.1"), builder_opts)
   end
 
   defp cache?(opts) do
