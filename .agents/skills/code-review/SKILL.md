@@ -1,16 +1,14 @@
 ---
 name: code-review
-description: Review a diff, completed implementation or requested security audit for reachable correctness, field/input visibility, serving, cache, optional-integration and Hex consumer defects. Apply at review or audit stages; scope checks to the affected library boundary.
+description: Review AshOaskit changes or a released Hex version for correctness, tests that pass despite regressions, redundant generation work, field visibility, caching, serving and optional integrations. Use for code reviews and requested security audits. Route example-only edits to library-docs.
 user-invocable: false
 ---
 
 # Code review
 
-Input: the diff or commit range, intended behavior, and available verification
-results. Read changed files with their callers and relevant tests. Review the
-final implementation, including any working-tree changes outside the commit range.
-
-Select checks by the mechanism changed:
+Start with the intended behavior, diff or release tag and available test
+results. Read changed code alongside its callers and fixtures. Include
+uncommitted changes in the review and identify which predate the task.
 
 - Generated contracts: compare actual 3.0/3.1 output for the affected shape;
   check request/response semantics, component ownership, recursion, reference
@@ -27,11 +25,17 @@ Select checks by the mechanism changed:
 - Security and errors: follow external input to atom creation, filesystem or
   process operations, and error handling. Report a concrete reachable path,
   rather than treating a suspicious token as proof of a vulnerability.
-- Tests: confirm assertions cover changed behavior and would catch the defect.
-  Check exclusions, mocks, or coverage pragmas that could hide failures. Use
-  [integration tests](../../../test/ash_oaskit/integration_test.exs) and
-  [Oaskit consumer tests](../../../test/ash_oaskit/oaskit_integration_test.exs)
-  when the public generation or serving boundary changes.
+- Tests can pass without checking a value. In Elixir, `%{} = paths` matches
+  any map. Use `assert paths == %{}` when no routes are expected. For a
+  routed domain, assert a specific path, method and response before iterating.
+  Avoid conditional assertions that disappear for empty results. Confirm a
+  private fixture exists and check its name is absent from the public schema.
+  Review [integration tests](../../../test/ash_oaskit/integration_test.exs)
+  and [Oaskit consumers](../../../test/ash_oaskit/oaskit_integration_test.exs)
+  when generation or serving changes.
+- For performance claims, compare the same inputs and dependency versions.
+  Separate a cache hit from an uncached build. Check document equality before
+  timing, alternate run order and report the fixture, sample size and units.
 - Guidance and skills: assess descriptions against realistic matching and
   nonmatching tasks, instruction ownership, supported commands, file references,
   and discovery/tracking boundaries. Metadata checks establish structural

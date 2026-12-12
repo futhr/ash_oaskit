@@ -1,35 +1,33 @@
 ---
 name: diagnosis
-description: Diagnose failing generation or validation, cross-version regressions, schema/payload mismatches, unexpected warnings, or optional-integration failures. Reproduce the smallest failing Ash resource, route, or consumer path and fix its cause; skip feature planning without an observed failure.
+description: Diagnose failing generation or validation, cross-version regressions, schema/payload mismatches, unexpected warnings, or optional-integration failures. Reproduce the smallest failing Ash resource, route, or consumer path and fix its cause. Skip feature planning without an observed failure.
 user-invocable: false
 ---
 
 # Diagnosis
 
-Input: the failing command or behavior, resource/domain and route inputs,
-selected OpenAPI version, loaded optional modules, and actual error or document
-fragment. Gather the missing evidence from the failing test or caller.
+Start with the command, failing input, OpenAPI version, loaded optional
+modules and actual error or document fragment. Use the caller or test to
+fill in missing details.
 
 1. Minimize the reproduction while preserving the failure. Use existing
    fixtures where possible and keep the expected behavior explicit. Check
    the other OpenAPI version when it can distinguish a version-specific cause.
-2. Follow the failing value through version selection, the owning builder,
-   and normalization. Probe a causal hypothesis that predicts a different
-   result from alternatives; record actual probe results in the task conversation.
-3. Fix the owner of the mismatch. If a probe rejects the hypothesis, remove
-   only the exploratory edits it motivated, preserving unrelated work and
-   independently useful diagnostics. Retain the rejected evidence in task notes
-   so a resumed investigation does not repeat it. Reopen schema ownership,
-   route identity, state/cache or version assumptions when successive patches
-   fail to explain the observation; do not accumulate rescue/retry branches.
-4. Retain a focused regression that fails at the intended assertion on the
-   original defect and passes with the fix. A dependency, fixture or optional
-   module startup failure is not this red path. Assert independently expected
-   document bytes/shape or actual payload acceptance and rejection; rerun the
-   minimized reproduction and affected boundary tests. Preserve exact source,
-   version, route/resource, cache mode and fixture identity with results.
+2. Trace the value through version selection, its builder and normalization.
+   Choose a probe that distinguishes the likely causes. For an unexpected
+   warning, run the suspected test alone. Use `ExUnit.CaptureLog.with_log/1`
+   to inspect the returned schema and warning together. Check whether the
+   input should use the documented fallback or has lost a supported mapping.
+3. Fix the owner of the mismatch. If a probe disproves a hypothesis,
+   remove only its exploratory edits. Preserve unrelated work and useful
+   diagnostics. Revisit schema ownership, route identity, cache state and
+   OpenAPI version before adding retries or rescue clauses.
+4. For a defect, show that the regression fails on the original behavior
+   and passes after the fix. For an expected fallback, assert the specific
+   output and warning in the focused test. Rerun the affected public entry
+   point. Record the fixture, source revision, version and cache mode.
 
-Load sources according to the symptom:
+Choose the source that owns the symptom.
 
 - Type or null mismatch: [TypeMapper](../../../lib/ash_oaskit/core/type_mapper.ex)
   and [Nullable](../../../lib/ash_oaskit/schemas/nullable.ex).
@@ -44,6 +42,6 @@ Load sources according to the symptom:
 - Actual response data differing from generated schemas:
   [serialized payload tests](../../../test/ash_oaskit/serialized_payload_test.exs).
 
-Output: the reproduction, supported cause, owning fix, retained regression,
-and fresh verification results. If an optional package or consumer environment
-is unavailable, explain which hypothesis or behavior remains unverified.
+Report the reproduction, cause, fix and fresh verification results. If an
+optional package or consumer environment is unavailable, explain what
+remains unverified.
