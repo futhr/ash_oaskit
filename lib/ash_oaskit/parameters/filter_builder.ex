@@ -95,7 +95,6 @@ defmodule AshOaskit.FilterBuilder do
   alias AshOaskit.Core.SchemaRef
   alias AshOaskit.SchemaBuilder.PropertyBuilders
   alias AshOaskit.TypeMapper
-  alias AshOaskit.TypeMapper
 
   @typedoc """
   Filter operator specification.
@@ -110,7 +109,8 @@ defmodule AshOaskit.FilterBuilder do
   ## Parameters
 
   - `resource` - The Ash resource module
-  - `opts` - Options (currently unused, reserved for future use)
+  - `:version` selects the OpenAPI version for attribute schemas.
+  - `:recursive?` includes references to filter components for nested filters.
 
   ## Returns
 
@@ -151,7 +151,8 @@ defmodule AshOaskit.FilterBuilder do
   ## Parameters
 
   - `resource` - The Ash resource module
-  - `opts` - Options (currently unused)
+  - `:version` selects the OpenAPI version for attribute schemas.
+  - `:recursive?` includes references to filter components for nested filters.
 
   ## Returns
 
@@ -214,7 +215,7 @@ defmodule AshOaskit.FilterBuilder do
   """
   @spec build_attribute_filter_schema(map(), keyword()) :: map()
   def build_attribute_filter_schema(attr, opts \\ []) do
-    base_type_schema = attribute_type_schema(attr.type, opts)
+    base_type_schema = PropertyBuilders.type_to_schema(attr.type, opts)
     operators = operators_for_type(attr.type)
 
     operator_properties =
@@ -249,8 +250,6 @@ defmodule AshOaskit.FilterBuilder do
     |> Enum.filter(&Config.show_field?(resource, &1))
     |> Enum.reject(fn attr -> Map.get(attr, :filterable?, true) == false end)
   end
-
-  defp attribute_type_schema(type, opts), do: PropertyBuilders.type_to_schema(type, opts)
 
   defp normalize_type({:array, inner}), do: {:array, normalize_type(inner)}
 

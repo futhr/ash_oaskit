@@ -3,6 +3,8 @@ defmodule AshOaskit.FilterBuilderTest do
 
   use ExUnit.Case, async: true
 
+  import ExUnit.CaptureLog
+
   alias AshOaskit.FilterBuilder
 
   test "documented operators are accepted by Ash's public filter parser" do
@@ -412,47 +414,43 @@ defmodule AshOaskit.FilterBuilderTest do
       assert param.schema.properties["content"] != nil
     end
 
-    test "handles unknown types gracefully" do
-      attr = %{name: :unknown, type: :unknown_type}
-      schema = FilterBuilder.build_attribute_filter_schema(attr)
+    test "unmapped types warn and leave the direct value and equality operand unconstrained" do
+      for version <- ["3.0", "3.1"],
+          {type, label} <- [
+            {:unknown_type, ":unknown_type"},
+            {{:custom, "something"}, ":custom"},
+            {123, "123"}
+          ] do
+        attr = %{name: :unknown, type: type}
 
-      assert %{} in schema.anyOf
+        {schema, log} =
+          with_log(fn -> FilterBuilder.build_attribute_filter_schema(attr, version: version) end)
+
+        assert log =~ "no JSON Schema mapping for #{label}"
+        assert [direct, operators] = schema.anyOf
+        assert direct == %{}
+        assert operators.properties["eq"] == %{}
+        assert operators.properties["is_nil"] == %{type: :boolean}
+        assert operators.additionalProperties == false
+      end
     end
 
-    test "normalize_type handles non-atom/non-module types" do
-      # Test with tuple type that's not an array - should fall back to :string
-      attr = %{name: :weird, type: {:custom, "something"}}
-      schema = FilterBuilder.build_attribute_filter_schema(attr)
+    test "string filters constrain direct values and operator arguments" do
+      schema = FilterBuilder.build_attribute_filter_schema(%{name: :title, type: :string})
 
-      assert %{} in schema.anyOf
+      assert [%{type: :string}, operators] = schema.oneOf
+      assert operators.properties["contains"] == %{type: :string}
+      assert operators.properties["in"] == %{type: :array, items: %{type: :string}}
+      assert operators.additionalProperties == false
     end
 
-    test "operator_schema handles unknown operators" do
-      # Build schema for an attribute which will include various operators
-      attr = %{name: :test, type: :string}
-      schema = FilterBuilder.build_attribute_filter_schema(attr)
-
-      # Verify operators schema includes standard operators
-      operators = Enum.find(schema.oneOf, &Map.has_key?(&1, :properties))
-      assert operators != nil
-    end
-
-    test "normalize_type with nested array handles inner type" do
-      # Array of arrays
+    test "nested arrays keep the inner array as the operand of has" do
       attr = %{name: :nested, type: {:array, {:array, :string}}}
       schema = FilterBuilder.build_attribute_filter_schema(attr)
 
-      direct = Enum.find(schema.oneOf, &(&1.type == :array))
-      assert direct != nil
-      assert direct.items.type == :array
-    end
-
-    test "normalize_type handles integer as non-string fallback" do
-      # Test that integer type produces integer schema
-      attr = %{name: :num, type: 123}
-      schema = FilterBuilder.build_attribute_filter_schema(attr)
-
-      assert %{} in schema.anyOf
+      assert [direct, operators] = schema.oneOf
+      assert direct == %{type: :array, items: %{type: :array, items: %{type: :string}}}
+      assert operators.properties["has"] == direct.items
     end
   end
 
