@@ -3,9 +3,10 @@ defmodule AshOaskit.AdvancedTypesTest do
 
   use ExUnit.Case, async: true
 
+  import ExUnit.CaptureLog
+
   alias AshOaskit.TypeMapper
 
-  # Mock attribute helper for testing
   defp mock_attr(type, opts \\ []) do
     %{
       name: Keyword.get(opts, :name, :test_field),
@@ -17,215 +18,142 @@ defmodule AshOaskit.AdvancedTypesTest do
   end
 
   describe "file type mapping" do
-    test "file type generates binary format string (3.1)" do
+    test "a nullable file keeps the byte format in both versions" do
       attr = mock_attr(:file)
-      schema = TypeMapper.to_json_schema_31(attr)
+      schema_30 = TypeMapper.to_json_schema_30(attr)
+      schema_31 = TypeMapper.to_json_schema_31(attr)
 
-      assert schema["type"] == ["string", "null"] or "string" in schema["type"]
-      assert schema["format"] == "byte"
+      assert %{"type" => "string", "format" => "byte", "nullable" => true} = schema_30
+      assert %{"type" => ["string", "null"], "format" => "byte"} = schema_31
+      assert schema_31["description"] == "Base64 encoded file content"
     end
 
-    test "file type generates binary format string (3.0)" do
-      attr = mock_attr(:file)
-      schema = TypeMapper.to_json_schema_30(attr)
-
-      assert schema["type"] == "string"
-      assert schema["format"] == "byte"
-      assert schema["nullable"] == true
-    end
-
-    test "file type includes description" do
-      attr = mock_attr(:file)
-      schema = TypeMapper.to_json_schema_31(attr)
-
-      assert Map.has_key?(schema, "description")
-    end
-
-    test "non-nullable file type (3.1)" do
+    test "non-nullable files are byte strings" do
       attr = mock_attr(:file, allow_nil?: false)
-      schema = TypeMapper.to_json_schema_31(attr)
 
-      assert schema["type"] == "string"
-      assert schema["format"] == "byte"
+      for schema <- [TypeMapper.to_json_schema_30(attr), TypeMapper.to_json_schema_31(attr)] do
+        assert %{"type" => "string", "format" => "byte"} = schema
+        refute Map.has_key?(schema, "nullable")
+      end
     end
   end
 
   describe "duration_name type mapping" do
-    test "duration_name generates string with enum (3.1)" do
+    test "nullable durations include null in the enum as well as the type" do
       attr = mock_attr(:duration_name)
-      schema = TypeMapper.to_json_schema_31(attr)
+      schema_30 = TypeMapper.to_json_schema_30(attr)
+      schema_31 = TypeMapper.to_json_schema_31(attr)
 
-      assert "string" in schema["type"] or schema["type"] == ["string", "null"]
-      assert is_list(schema["enum"])
+      assert %{"type" => "string", "nullable" => true} = schema_30
+      assert schema_31["type"] == ["string", "null"]
+      assert schema_30["enum"] == duration_units() ++ [nil]
+      assert schema_31["enum"] == duration_units() ++ [nil]
     end
 
-    test "duration_name enum matches Ash.Type.DurationName.values/0 exactly" do
+    test "non-nullable durations use exactly the units supported by Ash" do
       attr = mock_attr(:duration_name, allow_nil?: false)
-      schema = TypeMapper.to_json_schema_31(attr)
 
-      expected_units = Enum.map(Ash.Type.DurationName.values(), &to_string/1)
-
-      assert schema["enum"] == expected_units
-      refute "nanosecond" in schema["enum"]
-    end
-
-    test "duration_name generates valid schema (3.0)" do
-      attr = mock_attr(:duration_name)
-      schema = TypeMapper.to_json_schema_30(attr)
-
-      assert schema["type"] == "string"
-      assert is_list(schema["enum"])
+      for schema <- [TypeMapper.to_json_schema_30(attr), TypeMapper.to_json_schema_31(attr)] do
+        assert schema["type"] == "string"
+        assert schema["enum"] == duration_units()
+        refute "nanosecond" in schema["enum"]
+      end
     end
   end
 
   describe "union type mapping" do
-    test "union type generates anyOf schema" do
-      # Simulate a union type with explicit types tuple
+    test "named branches retain their titles and types" do
       attr = mock_attr({:union, [text: [type: :string], number: [type: :integer]]})
-      schema = TypeMapper.to_json_schema_31(attr)
 
-      assert Map.has_key?(schema, "anyOf") or Map.has_key?(schema, "type")
+      assert_nullable_union(attr, [
+        %{"title" => "text", "type" => "string"},
+        %{"title" => "number", "type" => "integer"}
+      ])
     end
 
-    test "union type with simple atom types" do
+    test "atom branches are anonymous" do
+      assert_nullable_union(mock_attr({:union, [:string]}), [%{"type" => "string"}])
       attr = mock_attr({:union, [:string, :integer]})
-      schema = TypeMapper.to_json_schema_31(attr)
-
-      assert is_map(schema)
+      assert_nullable_union(attr, [%{"type" => "string"}, %{"type" => "integer"}])
     end
 
-    test "union type nullable handling (3.1)" do
+    test "a single named branch still accepts null" do
       attr = mock_attr({:union, [text: [type: :string]]})
-      schema = TypeMapper.to_json_schema_31(attr)
-
-      assert is_map(schema)
+      assert_nullable_union(attr, [%{"title" => "text", "type" => "string"}])
     end
 
-    test "union type nullable handling (3.0)" do
-      attr = mock_attr({:union, [text: [type: :string]]})
-      schema = TypeMapper.to_json_schema_30(attr)
-
-      assert is_map(schema)
+    test "a nullable empty union only accepts null" do
+      assert_nullable_union(mock_attr({:union, []}), [])
     end
   end
 
   describe "struct type mapping" do
-    test "struct type generates object schema" do
-      # Use a known struct type
-      attr = mock_attr({:struct, Date})
-      schema = TypeMapper.to_json_schema_31(attr)
+    test "a Date exposes its fields and excludes struct metadata" do
+      for nullable <- [true, false] do
+        attr = mock_attr({:struct, Date}, allow_nil?: nullable)
+        schema_30 = TypeMapper.to_json_schema_30(attr)
+        schema_31 = TypeMapper.to_json_schema_31(attr)
 
-      assert schema["type"] == ["object", "null"] or schema["type"] == "object" or
-               Map.has_key?(schema, "type")
-    end
-
-    test "struct type includes properties" do
-      attr = mock_attr({:struct, Date}, allow_nil?: false)
-      schema = TypeMapper.to_json_schema_31(attr)
-
-      # Date struct has year, month, day, calendar fields
-      if Map.has_key?(schema, "properties") do
-        assert is_map(schema["properties"])
+        assert schema_30["type"] == "object"
+        assert Map.get(schema_30, "nullable", false) == nullable
+        assert schema_31["type"] == if(nullable, do: ["object", "null"], else: "object")
+        assert Enum.sort(Map.keys(schema_31["properties"])) == ~w(calendar day month year)
+        assert schema_30["properties"] == schema_31["properties"]
       end
     end
 
-    test "struct type generates valid schema (3.0)" do
-      attr = mock_attr({:struct, Date})
-      schema = TypeMapper.to_json_schema_30(attr)
-
-      assert is_map(schema)
-      assert schema["nullable"] == true
+    test "unknown struct modules fall back to a generic object" do
+      attr = mock_attr({:struct, NonExistentStruct}, allow_nil?: false)
+      assert TypeMapper.to_json_schema_31(attr) == %{"type" => "object"}
+      assert TypeMapper.to_json_schema_30(attr) == %{"type" => "object"}
     end
 
-    test "unknown struct module generates generic object" do
-      attr = mock_attr({:struct, NonExistentStruct}, allow_nil?: false)
-      schema = TypeMapper.to_json_schema_31(attr)
-
-      assert schema["type"] == "object"
+    test "a missing struct module preserves nullability" do
+      attr = mock_attr({:struct, nil})
+      assert TypeMapper.to_json_schema_31(attr) == %{"type" => ["object", "null"]}
+      assert TypeMapper.to_json_schema_30(attr) == %{"type" => "object", "nullable" => true}
     end
   end
 
   describe "array of advanced types" do
-    test "array of file type" do
+    test "arrays of files preserve the item format" do
       attr = mock_attr({:array, :file}, allow_nil?: false)
-      schema = TypeMapper.to_json_schema_31(attr)
 
-      assert schema["type"] == "array"
-      assert schema["items"]["type"] == "string"
-      assert schema["items"]["format"] == "byte"
+      for schema <- [TypeMapper.to_json_schema_30(attr), TypeMapper.to_json_schema_31(attr)] do
+        assert schema["type"] == "array"
+        assert %{"type" => "string", "format" => "byte"} = schema["items"]
+      end
     end
 
-    test "array of duration_name type" do
+    test "a nullable array of files keeps its items non-nullable" do
+      attr = mock_attr({:array, :file})
+      schema_30 = TypeMapper.to_json_schema_30(attr)
+      schema_31 = TypeMapper.to_json_schema_31(attr)
+
+      assert %{"type" => "array", "nullable" => true} = schema_30
+      assert schema_31["type"] == ["array", "null"]
+      assert schema_30["items"]["type"] == "string"
+      refute Map.has_key?(schema_30["items"], "nullable")
+      assert schema_31["items"]["type"] == "string"
+    end
+
+    test "arrays of durations keep the enum on the items" do
       attr = mock_attr({:array, :duration_name}, allow_nil?: false)
-      schema = TypeMapper.to_json_schema_31(attr)
 
-      assert schema["type"] == "array"
-      assert is_list(schema["items"]["enum"])
+      for schema <- [TypeMapper.to_json_schema_30(attr), TypeMapper.to_json_schema_31(attr)] do
+        assert schema["type"] == "array"
+        assert schema["items"]["enum"] == duration_units()
+      end
     end
   end
 
-  describe "version compatibility" do
-    test "file type valid in both versions" do
-      attr = mock_attr(:file, allow_nil?: false)
+  test "a nil type warns and returns an unconstrained schema" do
+    attr = mock_attr(nil)
 
-      schema_31 = TypeMapper.to_json_schema_31(attr)
-      schema_30 = TypeMapper.to_json_schema_30(attr)
-
-      assert schema_31["format"] == "byte"
-      assert schema_30["format"] == "byte"
-    end
-
-    test "duration_name type valid in both versions" do
-      attr = mock_attr(:duration_name, allow_nil?: false)
-
-      schema_31 = TypeMapper.to_json_schema_31(attr)
-      schema_30 = TypeMapper.to_json_schema_30(attr)
-
-      assert is_list(schema_31["enum"])
-      assert is_list(schema_30["enum"])
-    end
-  end
-
-  describe "edge cases" do
-    test "handles nil type gracefully" do
-      attr = mock_attr(nil)
-      schema = TypeMapper.to_json_schema_31(attr)
-
-      assert is_map(schema)
-    end
-
-    test "handles empty union types list" do
-      attr = mock_attr({:union, []})
-      schema = TypeMapper.to_json_schema_31(attr)
-
-      assert is_map(schema)
-    end
-
-    test "handles struct with nil module" do
-      attr = mock_attr({:struct, nil})
-      schema = TypeMapper.to_json_schema_31(attr)
-
-      assert is_map(schema)
-    end
-
-    test "all schemas are maps" do
-      types = [
-        :file,
-        :duration_name,
-        {:union, [:string]},
-        {:struct, Date},
-        {:array, :file}
-      ]
-
-      Enum.each(types, fn type ->
-        attr = mock_attr(type)
-
-        assert is_map(TypeMapper.to_json_schema_31(attr)),
-               "Expected map for type #{inspect(type)}"
-
-        assert is_map(TypeMapper.to_json_schema_30(attr)),
-               "Expected map for type #{inspect(type)}"
-      end)
+    for mapper <- [&TypeMapper.to_json_schema_30/1, &TypeMapper.to_json_schema_31/1] do
+      {schema, log} = with_log(fn -> mapper.(attr) end)
+      assert schema == %{}
+      assert log =~ "no JSON Schema mapping for nil"
     end
   end
 
@@ -241,8 +169,16 @@ defmodule AshOaskit.AdvancedTypesTest do
       attr = mock_attr(:duration_name, description: "Time unit for billing", allow_nil?: false)
       schema = TypeMapper.to_json_schema_31(attr)
 
-      # Custom description should override default
       assert schema["description"] == "Time unit for billing"
     end
+  end
+
+  defp duration_units, do: Enum.map(Ash.Type.DurationName.values(), &to_string/1)
+
+  defp assert_nullable_union(attr, branches) do
+    null_30 = %{"type" => "object", "nullable" => true, "enum" => [nil]}
+    null_31 = %{"type" => "null"}
+    assert TypeMapper.to_json_schema_30(attr)["anyOf"] == [null_30 | branches]
+    assert TypeMapper.to_json_schema_31(attr)["anyOf"] == [null_31 | branches]
   end
 end
