@@ -46,9 +46,9 @@ try do
     case mode do
       "minimum" ->
         [
-          ash: "3.40.0",
+          ash: "3.42.0",
           spark: "2.7.6",
-          decimal: "3.1.2",
+          decimal: "3.2.1",
           oaskit: "0.18.0",
           jsv: "0.27.0",
           plug: "1.20.4",
@@ -57,7 +57,7 @@ try do
         ]
 
       "integrations" ->
-        [ash_json_api: "1.7.1", phoenix: "1.8.17", igniter: "0.6.29"]
+        [ash_json_api: "1.7.1", phoenix: "1.8.18", igniter: "0.6.29"]
 
       "locked" ->
         {lock, _} = Code.eval_file("mix.lock")
