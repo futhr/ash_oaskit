@@ -23,14 +23,14 @@ documented Phoenix controllers.
 Add the Hex dependency to `mix.exs`.
 
 ```elixir
-{:ash_oaskit, "~> 0.5.0"}
+{:ash_oaskit, "~> 0.5.1"}
 ```
 
 Keep `:ash_json_api` in your application if you use JSON:API routes.
 Phoenix and Igniter are optional. For YAML export, add `{:ymlr, "~> 5.0"}`.
 
-See [Hex](https://hex.pm/packages/ash_oaskit/0.5.0) for the dependencies of
-v0.5.0 and [mix.exs](https://github.com/futhr/ash_oaskit/blob/main/mix.exs)
+See [Hex](https://hex.pm/packages/ash_oaskit/0.5.1) for the dependencies of
+v0.5.1 and [mix.exs](https://github.com/futhr/ash_oaskit/blob/main/mix.exs)
 for the requirements on the main branch.
 
 Set Ash's string length policy in your application's `config/config.exs`.
