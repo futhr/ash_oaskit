@@ -256,6 +256,21 @@ defmodule AshOaskit.TagBuilderTest do
       assert "Custom" in tag_names
     end
 
+    test "keeps every name once" do
+      generated = [%{name: "Posts"}, %{name: "Posts", description: "Again"}]
+
+      custom = [
+        %{name: "Users"},
+        %{name: "Users", description: "Last"},
+        %{"name" => "Posts", "description" => "Custom"}
+      ]
+
+      assert TagBuilder.merge_tags(generated, custom) == [
+               %{"name" => "Posts", "description" => "Custom"},
+               %{name: "Users", description: "Last"}
+             ]
+    end
+
     test "sorts merged tags alphabetically" do
       generated = [%{name: "Zebra"}]
       custom = [%{name: "Alpha"}]

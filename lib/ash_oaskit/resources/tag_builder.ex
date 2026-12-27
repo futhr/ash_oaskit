@@ -229,7 +229,9 @@ defmodule AshOaskit.TagBuilder do
   @doc """
   Merges custom tags with generated tags.
 
-  Custom tags take precedence over generated tags with the same name.
+  Custom tags take precedence over generated tags with the same name, whether
+  the name is under an atom or a string key. Each name occurs once in the
+  result, as OpenAPI requires. If a custom name is repeated, the last one stays.
 
   ## Examples
 
@@ -240,19 +242,14 @@ defmodule AshOaskit.TagBuilder do
   """
   @spec merge_tags(list(map()), list(map())) :: list(map())
   def merge_tags(generated_tags, custom_tags) do
-    custom_by_name = Map.new(custom_tags, &{&1[:name], &1})
-
     generated_tags
-    |> Enum.map(fn tag ->
-      Map.get(custom_by_name, tag[:name], tag)
-    end)
-    |> Enum.concat(
-      Enum.reject(custom_tags, fn custom ->
-        Enum.any?(generated_tags, &(&1[:name] == custom[:name]))
-      end)
-    )
-    |> Enum.sort_by(& &1[:name])
+    |> Enum.concat(custom_tags)
+    |> Map.new(&{tag_name(&1), &1})
+    |> Enum.sort_by(fn {name, _} -> name end)
+    |> Enum.map(fn {_, tag} -> tag end)
   end
+
+  defp tag_name(tag), do: tag[:name] || tag["name"]
 
   @doc """
   Builds tags with external documentation links.
