@@ -114,11 +114,22 @@ try do
     {:ok, _} = AshOaskit.validate(spec)
     ^expected = spec["openapi"]
     true = Jason.decode!(Jason.encode!(spec)) === spec
+    [%{"name" => tag}] = spec["tags"]
+    edited = AshOaskit.SpecModifier.add_tags(spec, [%{name: tag, description: "Published"}, %{"name" => "Archive"}])
+    [%{"name" => ^tag, "description" => "Published"}, %{"name" => "Archive"}] = edited["tags"]
+    {:ok, _} = AshOaskit.validate(edited)
+    true = edited["paths"] === spec["paths"]
     #{if integrations?, do: ~s|%{"get" => %{"responses" => %{"200" => _}}} = spec["paths"]["/items"]|, else: ~s|true = spec["paths"] == %{}|}
   end
 
   defmodule Consumer.ApiSpec do
     use AshOaskit, domains: [Consumer.Domain], cache: false
+
+    @impl AshOaskit.Spec
+    def modify_spec(spec) do
+      [%{"name" => tag}] = spec["tags"]
+      AshOaskit.SpecModifier.add_tag(spec, tag, description: "Published")
+    end
   end
   defmodule Consumer.SpecRouter do
     use Plug.Router
@@ -128,7 +139,9 @@ try do
   end
   conn = Consumer.SpecRouter.call(Plug.Test.conn(:get, "/openapi.json"), [])
   200 = conn.status
-  true = Jason.decode!(conn.resp_body) === Consumer.ApiSpec.spec()
+  response = Jason.decode!(conn.resp_body)
+  [%{"description" => "Published"}] = response["tags"]
+  true = response === Consumer.ApiSpec.spec()
 
   #{if integrations? do
     ~S"""
@@ -156,7 +169,7 @@ try do
     """
   end}
   #{unless integrations?, do: "false = Enum.any?([AshJsonApi, Phoenix, Igniter], &Code.ensure_loaded?/1)"}
-  false = Enum.any?([Benchee, Benchee.Formatters.Markdown], &Code.ensure_loaded?/1)
+  false = Enum.any?([ExTLA.ModelChecker, Benchee, Benchee.Formatters.Markdown], &Code.ensure_loaded?/1)
   IO.puts("Packaged consumer verified: #{mode}")
   """)
 

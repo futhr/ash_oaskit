@@ -115,6 +115,8 @@ defmodule AshOaskit.MixProject do
       {:doctor, "~> 0.21", only: :dev, runtime: false},
       {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.13", only: [:dev, :test], runtime: false},
+      # Explore every reachable tag order and override in the bounded model.
+      {:extla, "~> 0.6.0", only: :test, runtime: false},
       {:excoveralls, "~> 0.18", only: :test},
       {:mix_test_watch, "~> 1.2", only: [:dev, :test], runtime: false},
       {:git_ops, "~> 2.6", only: :dev}
