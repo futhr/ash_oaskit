@@ -1,11 +1,13 @@
 # Compatibility and migration
 
-Changes to generated contracts require regenerating snapshots and clients;
-do not patch exported JSON by hand. Use `SpecModifier` for application-specific changes.
+Regenerate snapshots and clients after a contract change. Put application
+changes in `SpecModifier` so they apply each time you generate the document.
 
-- Dependencies now require Ash 3.38.1+, Spark 2.7.6+, Plug 1.20.4+, Oaskit 0.18.0+,
-  and Decimal 3.1.2+.
-  Optional integrations require AshJsonApi 1.7.1+, Phoenix 1.8.17+, and Igniter 0.6.29+.
+- This checkout requires Ash 3.43.0+, Spark 2.7.6+, Plug 1.21.0+,
+  Oaskit 0.18.x, JSV 0.28.0+ and Decimal 3.2.1+.
+  Optional integrations require AshJsonApi 1.9.0+, Phoenix 1.8.18+ and Igniter 0.6.29+.
+  JSV 0.28 allows idna 8. Run `mix hex.audit` in your application to check
+  the versions selected by its own lockfile.
   Configure `config :ash, default_string_length_count: :codepoints` in the consuming app.
 - Decimal output and defaults are exact strings. Decimal inputs may also be numbers.
   Decimal bounds are recorded in `x-ash-minimum`/`x-ash-maximum`; Ash enforces them.
@@ -73,11 +75,23 @@ mix run scripts/verify_consumer.exs locked
 
 Consumer fixtures resolve without dependency overrides. The selected compatible
 minimum set uses Jason 1.4.5: Jason 1.4.0–1.4.4 exclude Decimal 3 and cannot be
-combined with this library's Decimal 3.1.2 security floor. The `locked` fixture copies
-the checkout lockfile into an isolated consumer; the other fixtures resolve afresh.
-They exercise spec generation and Plug serving; integration fixtures also exercise
+combined with this library's Decimal 3.2.1 floor. The `locked` fixture copies
+the checkout lockfile into an isolated consumer. The other fixtures resolve afresh.
+Each fixture audits its own lock.
+They exercise spec generation and Plug serving. Integration fixtures also exercise
 Phoenix introspection and Igniter scaffolding. Notebook checks evaluate executable
 cells and validate their generated specs, excluding setup and marked snippets.
+
+### Checking pagination links
+
+AshJsonApi 1.9.0 emits literal brackets in the query keys of offset pagination
+links. A strict URI validator can reject the resulting collection. The
+serialized-payload test percent-encodes those brackets before checking URI
+formats. Test the unmodified response in your application as well. With a
+count of one and a limit of ten, the serializer also produced a last-page
+offset of `-9`. Check the last link before following it.
+
+### Optional integrations
 
 For the optional installer, avoid Igniter 0.8.1–0.8.3. Those releases are affected by
 terminal escape injection in package confirmation prompts; Igniter 0.8.4 fixes

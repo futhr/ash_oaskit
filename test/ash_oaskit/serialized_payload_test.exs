@@ -86,8 +86,8 @@ defmodule AshOaskit.SerializedPayloadTest do
 
   defp put_attribute(record, field, value), do: put_in(record, ["attributes", field], value)
 
-  # AshJsonApi 1.7.1 leaves query brackets unescaped. Keep that upstream defect
-  # outside these schema regressions while enforcing formats on the whole document.
+  # AshJsonApi 1.9.0 writes literal brackets in pagination URLs. Only encode
+  # those brackets. The schema must still reject an invalid URI.
   defp normalize_external_links(payload) do
     update_in(payload, ["links"], fn links ->
       Map.new(links, fn {name, url} -> {name, encode_query_brackets(url)} end)

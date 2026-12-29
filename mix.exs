@@ -80,26 +80,23 @@ defmodule AshOaskit.MixProject do
   defp deps do
     [
       # Core Ash dependencies
-      # Keep the published requirement at the current patched Ash floor.
-      {:ash, ">= 3.42.0 and < 4.0.0"},
+      {:ash, ">= 3.43.0 and < 4.0.0"},
       {:spark, "~> 2.7.6"},
       {:decimal, ">= 3.2.1 and < 4.0.0"},
 
       # OpenAPI spec normalization, validation, and rendering
       {:oaskit, "~> 0.18.0"},
-      # Keep regex-budget failures explicit in the existing validator dependency.
-      {:jsv, ">= 0.27.0 and < 1.0.0"},
+      # JSV 0.28 is the first line that allows idna 8.
+      {:jsv, ">= 0.28.0 and < 1.0.0"},
 
       # AshJsonApi integration (optional)
-      {:ash_json_api, ">= 1.7.1 and < 2.0.0", optional: true},
+      {:ash_json_api, ">= 1.9.0 and < 2.0.0", optional: true},
 
       # Igniter for installation task (optional)
       {:igniter, ">= 0.6.29 and < 1.0.0", optional: true},
 
       # Phoenix integration (optional for consumers, available in test)
-      # Plug 1.20.4 charges multipart header framing to the length limit
-      # (CVE-2026-120287).
-      {:plug, ">= 1.20.4 and < 2.0.0"},
+      {:plug, ">= 1.21.0 and < 2.0.0"},
       {:phoenix, ">= 1.8.18 and < 2.0.0", optional: true},
 
       # JSON encoding

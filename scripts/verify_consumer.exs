@@ -46,18 +46,18 @@ try do
     case mode do
       "minimum" ->
         [
-          ash: "3.42.0",
+          ash: "3.43.0",
           spark: "2.7.6",
           decimal: "3.2.1",
           oaskit: "0.18.0",
-          jsv: "0.27.0",
-          plug: "1.20.4",
+          jsv: "0.28.0",
+          plug: "1.21.0",
           # Earlier Jason releases exclude Decimal 3; this is the compatible floor.
           jason: "1.4.5"
         ]
 
       "integrations" ->
-        [ash_json_api: "1.7.1", phoenix: "1.8.18", igniter: "0.6.29"]
+        [ash_json_api: "1.9.0", phoenix: "1.8.18", igniter: "0.6.29"]
 
       "locked" ->
         {lock, _} = Code.eval_file("mix.lock")
@@ -162,6 +162,7 @@ try do
 
   if mode == "locked", do: File.cp!("mix.lock", Path.join(consumer, "mix.lock"))
   run.(["deps.get"], consumer)
+  run.(["hex.audit"], consumer)
 
   if mode == "locked" do
     {original, _} = Code.eval_file("mix.lock")
