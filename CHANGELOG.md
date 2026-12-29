@@ -11,6 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 <!-- changelog -->
 
+## [v0.5.2](https://github.com/futhr/ash_oaskit/compare/v0.5.1...v0.5.2) (2026-12-29)
+
+
+
+
+### Bug Fixes:
+
+* tags: keep one definition in the original display position by Tobias Bohwalli
+
+* deps: raise affected minimums and audit installed packages by Tobias Bohwalli
+
+* ci: refresh locked packages flagged by Hex by Tobias Bohwalli
+
+* tags: keep every tag name once when merging tags by Tobias Bohwalli
+
 ## [v0.5.1](https://github.com/futhr/ash_oaskit/compare/v0.5.0...v0.5.1) (2026-12-14)
 
 ### Changed

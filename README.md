@@ -23,7 +23,7 @@ documented Phoenix controllers.
 Add the Hex dependency to `mix.exs`.
 
 ```elixir
-{:ash_oaskit, "~> 0.5.1"}
+{:ash_oaskit, "~> 0.5.2"}
 ```
 
 Keep `:ash_json_api` in your application if you use JSON:API routes.
