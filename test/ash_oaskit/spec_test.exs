@@ -28,6 +28,7 @@ defmodule AshOaskit.SpecTest do
             })
           end,
           fn s -> Map.put(s, "x-data", %{:name => 1, "name" => 1.0}) end,
+          fn s -> Map.put(s, "tags", [%{name: "Post"}, %{"name" => "Post"}]) end,
           fn s -> Map.put(s, "x-data", <<255>>) end
         ] do
       variant = make_ref()

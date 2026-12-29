@@ -9,6 +9,21 @@ defmodule AshOaskit.OpenApiTest do
   # Use a real test domain
   @test_domain AshOaskit.Test.Blog
 
+  test "duplicate and invalid declarations fail through both public validators" do
+    for version <- ["3.0", "3.1"] do
+      spec = AshOaskit.spec(domains: [@test_domain], version: version)
+      post = %{"name" => "Post"}
+
+      for tags <- [[post, Map.put(post, "description", "Override")], [%{}], "Post"] do
+        invalid = Map.put(spec, "tags", tags)
+        assert {:error, %ArgumentError{}} = AshOaskit.validate(invalid)
+        assert_raise ArgumentError, fn -> AshOaskit.validate!(invalid) end
+      end
+
+      assert {:ok, _} = AshOaskit.validate(Map.delete(spec, "tags"))
+    end
+  end
+
   describe "spec/1" do
     test "requires domains option" do
       assert_raise ArgumentError, ~r/at least one domain/, fn ->

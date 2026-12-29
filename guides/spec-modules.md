@@ -100,6 +100,33 @@ defmodule MyAppWeb.ApiSpec do
 end
 ```
 
+### Changing tag descriptions
+
+A top-level tag name can occur only once in
+[OpenAPI 3.0](https://spec.openapis.org/oas/v3.0.3.html#openapi-object)
+and [3.1](https://spec.openapis.org/oas/v3.1.0.html#openapi-object).
+To describe an existing group, replace its tag in place. The operations
+keep their names and stay in the same groups.
+
+```elixir
+def modify_spec(spec) do
+  AshOaskit.SpecModifier.add_tags(spec, [
+    %{name: "Post", description: "Published articles"},
+    %{name: "Archive", description: "Past editions"}
+  ])
+end
+```
+
+`add_tag/3` accepts a single name and options. `add_tags/2` handles a
+list in one pass over the document. For both helpers the first appearance
+sets the display position and the last definition supplies the whole tag.
+Include any external docs you want to keep. Names are case-sensitive.
+A callback that returns duplicate names directly raises before caching.
+
+Use `AshOaskit.TagBuilder.merge_tags/2` when you want a separate list
+sorted by name. This helper preserves the winning map's keys. The public
+spec uses string keys.
+
 ## Caching in development
 
 The default cache uses `:persistent_term`. Entries survive code reloads,

@@ -51,6 +51,11 @@ AshOaskit.spec(
 )
 ```
 
+Use `AshOaskit.SpecModifier.add_tags/2` to replace tag definitions in a batch.
+The first occurrence determines display order. The last supplies the whole
+definition. A callback that returns duplicate top-level names raises before
+caching. Operation tags may still refer to groups without a declaration.
+
 ## CLI
 
 ```bash

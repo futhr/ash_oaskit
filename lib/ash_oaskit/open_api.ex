@@ -35,6 +35,7 @@ defmodule AshOaskit.OpenApi do
 
   alias AshOaskit.Core.JsonKeys
   alias AshOaskit.Generators.{V30, V31}
+  alias AshOaskit.TagBuilder
 
   @doc """
   Generate an OpenAPI specification for the given domains.
@@ -103,6 +104,7 @@ defmodule AshOaskit.OpenApi do
   @spec normalize_spec!(map()) :: map()
   def normalize_spec!(spec) do
     spec = spec |> JsonKeys.validate!() |> Oaskit.normalize_spec!()
+    validate_tag_names!(spec)
     AshOaskit.SchemaBuilder.validate_refs!(spec, spec["components"]["schemas"])
     spec
   end
@@ -132,7 +134,7 @@ defmodule AshOaskit.OpenApi do
   end
 
   @doc """
-  Validate an OpenAPI specification through Oaskit.
+  Check top-level tag names for uniqueness, then validate the document with Oaskit.
 
   Returns `{:ok, %Oaskit.Spec.OpenAPI{}}` on success or `{:error, error}` on failure.
   The spec should already be normalized (as returned by `spec/1`).
@@ -147,11 +149,13 @@ defmodule AshOaskit.OpenApi do
   """
   @spec validate(map()) :: {:ok, struct()} | {:error, term()}
   def validate(spec) when is_map(spec) do
-    Oaskit.SpecValidator.validate(spec)
+    with :ok <- TagBuilder.validate_names(Map.get(spec, "tags", [])) do
+      Oaskit.SpecValidator.validate(spec)
+    end
   end
 
   @doc """
-  Validate an OpenAPI specification through Oaskit.
+  Check top-level tag names for uniqueness, then validate the document with Oaskit.
 
   Returns `%Oaskit.Spec.OpenAPI{}` on success or raises on failure.
   The spec should already be normalized (as returned by `spec/1`).
@@ -166,7 +170,15 @@ defmodule AshOaskit.OpenApi do
   """
   @spec validate!(map()) :: struct()
   def validate!(spec) when is_map(spec) do
+    validate_tag_names!(spec)
     Oaskit.SpecValidator.validate!(spec)
+  end
+
+  defp validate_tag_names!(spec) do
+    case TagBuilder.validate_names(Map.get(spec, "tags", [])) do
+      :ok -> :ok
+      {:error, error} -> raise error
+    end
   end
 
   @doc """

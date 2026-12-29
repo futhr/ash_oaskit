@@ -170,7 +170,7 @@ defmodule AshOaskit do
   defdelegate spec_31(opts), to: OpenApi
 
   @doc """
-  Validate an OpenAPI specification through Oaskit.
+  Check top-level tag names for uniqueness, then validate the document with Oaskit.
 
   Returns `{:ok, %Oaskit.Spec.OpenAPI{}}` on success or `{:error, error}` on failure.
 
@@ -183,7 +183,7 @@ defmodule AshOaskit do
   defdelegate validate(spec), to: OpenApi
 
   @doc """
-  Validate an OpenAPI specification through Oaskit.
+  Check top-level tag names for uniqueness, then validate the document with Oaskit.
 
   Returns `%Oaskit.Spec.OpenAPI{}` on success or raises on failure.
 

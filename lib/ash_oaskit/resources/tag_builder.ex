@@ -227,29 +227,83 @@ defmodule AshOaskit.TagBuilder do
   end
 
   @doc """
-  Merges custom tags with generated tags.
+  Merges two lists of tags. Later definitions replace earlier ones in full.
 
-  Custom tags take precedence over generated tags with the same name, whether
-  the name is under an atom or a string key. Each name occurs once in the
-  result, as OpenAPI requires. If a custom name is repeated, the last one stays.
-
-  ## Examples
+  Names are case-sensitive UTF-8 strings under `:name` or `"name"`. The last
+  custom definition wins over any generated definition. The default order
+  is alphabetical. Pass `:declaration` to keep each name's first position.
 
       iex> generated = [%{name: "Posts"}, %{name: "Comments"}]
       ...> custom = [%{name: "Posts", description: "Custom description"}]
       ...> AshOaskit.TagBuilder.merge_tags(generated, custom)
       [%{name: "Comments"}, %{name: "Posts", description: "Custom description"}]
   """
-  @spec merge_tags(list(map()), list(map())) :: list(map())
-  def merge_tags(generated_tags, custom_tags) do
-    generated_tags
-    |> Enum.concat(custom_tags)
-    |> Map.new(&{tag_name(&1), &1})
-    |> Enum.sort_by(fn {name, _} -> name end)
-    |> Enum.map(fn {_, tag} -> tag end)
+  @spec merge_tags([map()], [map()], :name | :declaration) :: [map()]
+  def merge_tags(generated, custom, order \\ :name) do
+    initial = Enum.reduce(generated, {[], %{}}, &index_tag/2)
+    {names, tags} = Enum.reduce(custom, initial, &index_tag/2)
+
+    ordered =
+      case order do
+        :name -> Enum.sort(names)
+        :declaration -> Enum.reverse(names)
+      end
+
+    Enum.map(ordered, &Map.fetch!(tags, &1))
   end
 
-  defp tag_name(tag), do: tag[:name] || tag["name"]
+  defp index_tag(tag, {names, tags}) do
+    case tag_name(tag) do
+      {:ok, name} ->
+        names = if Map.has_key?(tags, name), do: names, else: [name | names]
+        {names, Map.put(tags, name, tag)}
+
+      {:error, error} ->
+        raise error
+    end
+  end
+
+  @doc """
+  Checks the names of top-level tags in a finished document.
+
+  Operations may refer to a name that has no top-level declaration.
+  """
+  @spec validate_names(term()) :: :ok | {:error, Exception.t()}
+  def validate_names(tags) when is_list(tags) do
+    case Enum.reduce_while(tags, MapSet.new(), &check_name/2) do
+      %MapSet{} -> :ok
+      error -> error
+    end
+  end
+
+  def validate_names(_), do: {:error, ArgumentError.exception("OpenAPI tags must be a list")}
+
+  defp check_name(tag, seen) do
+    case tag_name(tag) do
+      {:ok, name} ->
+        if MapSet.member?(seen, name) do
+          {:halt, {:error, ArgumentError.exception("duplicate OpenAPI tag #{inspect(name)}")}}
+        else
+          {:cont, MapSet.put(seen, name)}
+        end
+
+      error ->
+        {:halt, error}
+    end
+  end
+
+  defp tag_name(%{:name => _, "name" => _}),
+    do: {:error, ArgumentError.exception("ambiguous OpenAPI tag name")}
+
+  defp tag_name(%{name: name}), do: check_string(name)
+  defp tag_name(%{"name" => name}), do: check_string(name)
+  defp tag_name(_), do: check_string(nil)
+
+  defp check_string(name) do
+    if is_binary(name) and String.valid?(name),
+      do: {:ok, name},
+      else: {:error, ArgumentError.exception("OpenAPI tag name must be a UTF-8 string")}
+  end
 
   @doc """
   Builds tags with external documentation links.

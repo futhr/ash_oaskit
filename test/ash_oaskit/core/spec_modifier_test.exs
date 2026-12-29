@@ -27,6 +27,7 @@ defmodule AshOaskit.SpecModifierTest do
       {"server", &SpecModifier.add_server(&1, "https://example.com")},
       {"servers", &SpecModifier.set_servers(&1, [])},
       {"tag", &SpecModifier.add_tag(&1, "Posts")},
+      {"tags", &SpecModifier.add_tags(&1, [%{name: "Posts"}])},
       {"external docs", &SpecModifier.add_external_docs(&1, "https://example.com/docs")},
       {"schema", &SpecModifier.add_schema(&1, "New", %{"type" => "string"})},
       {"response", &SpecModifier.add_response(&1, "Error", %{"description" => "Error"})},
@@ -428,6 +429,34 @@ defmodule AshOaskit.SpecModifierTest do
       result = SpecModifier.set_servers(spec, [])
 
       assert result["servers"] == []
+    end
+  end
+
+  test "modifiers replace a generated tag without reordering it in the serialized spec" do
+    for {version, marker} <- [{"3.0", "3.0.3"}, {"3.1", "3.1.0"}] do
+      spec =
+        AshOaskit.spec(
+          domains: [AshOaskit.Test.Blog],
+          version: version,
+          modify_open_api: [
+            &SpecModifier.add_tag(&1, "Post", description: "Draft"),
+            &SpecModifier.add_tag(&1, "Archive"),
+            &SpecModifier.add_tag(&1, "Post", description: "Published")
+          ]
+        )
+
+      assert {:ok, _} = AshOaskit.validate(spec)
+      decoded = spec |> Jason.encode!() |> Jason.decode!()
+      assert decoded["openapi"] == marker
+
+      assert decoded["tags"] == [
+               %{"name" => "Post", "description" => "Published"},
+               %{"name" => "Comment"},
+               %{"name" => "Archive"}
+             ]
+
+      assert %{"tags" => ["Post"], "responses" => %{"200" => _}} =
+               decoded["paths"]["/posts"]["get"]
     end
   end
 

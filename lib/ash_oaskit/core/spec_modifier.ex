@@ -53,6 +53,7 @@ defmodule AshOaskit.SpecModifier do
   """
 
   alias AshOaskit.Core.JsonKeys
+  alias AshOaskit.TagBuilder
   require Logger
 
   @doc """
@@ -233,9 +234,9 @@ defmodule AshOaskit.SpecModifier do
   end
 
   @doc """
-  Adds a tag to the spec's tags list.
+  Adds a tag, or replaces the tag of the same name at its original position.
 
-  Tags are used to group operations in documentation tools.
+  Use `add_tags/2` to change several tags together.
 
   ## Examples
 
@@ -255,9 +256,27 @@ defmodule AshOaskit.SpecModifier do
       |> maybe_put("description", Keyword.get(opts, :description))
       |> maybe_put("externalDocs", Keyword.get(opts, :external_docs))
 
+    add_tags(spec, [tag])
+  end
+
+  @doc """
+  Adds or replaces several top-level tags without reordering existing groups.
+
+  Supply complete tag objects with atom or string keys. The last definition
+  wins, including its description, external docs and extensions. A new name
+  takes the next available position. The document is normalized once for
+  the batch. Operation tags are unchanged.
+  """
+  @spec add_tags(map(), [map()]) :: map()
+  def add_tags(spec, additions) when is_list(additions) do
+    spec = normalize_spec(spec)
+    existing = Map.get(spec, "tags", Map.get(spec, :tags, []))
+    tags = TagBuilder.merge_tags(existing, JsonKeys.validate!(additions), :declaration)
+    normalized = Oaskit.normalize_spec!(%{tags: tags})
+
     spec
-    |> normalize_spec()
-    |> Map.update("tags", [tag], &(&1 ++ [tag]))
+    |> Map.delete(:tags)
+    |> Map.put("tags", normalized["tags"])
   end
 
   @doc """
