@@ -2,14 +2,15 @@
 
 Compares the retained incremental API with indexed bulk generation using identical operations.
 
-Recorded at 2026-09-11T08:37:50.983973Z with `mix bench`.
-AshOaskit 0.4.1,
+Recorded at 2026-12-29T06:09:07.263974Z with `mix bench`.
+AshOaskit 0.5.1,
 Benchee 1.5.1,
 benchee_markdown 0.3.4.
 
 Inputs and correctness checks are outside timed work. Scenarios run serially
-with 2 seconds of warmup, 5 seconds of runtime measurement, 1 second of memory
-measurement, and 1 second of reduction measurement. Slow scenarios may collect
+with 2 seconds of warmup, 5 seconds of runtime measurement,
+1 second of memory measurement, and
+1 second of reduction measurement. Slow scenarios may collect
 few samples; these measurements are observations, not guarantees.
 
 Memory results measure allocations in the benchmarked process, not peak resident
@@ -29,7 +30,7 @@ Benchmark suite executing on the following system:
     <td style="white-space: nowrap">Apple M5 Pro</td>
   </tr><tr>
     <th style="white-space: nowrap">Number of Available Cores</th>
-    <td style="white-space: nowrap">18</td>
+    <td style="white-space: nowrap">4</td>
   </tr><tr>
     <th style="white-space: nowrap">Available Memory</th>
     <td style="white-space: nowrap">48 GB</td>
@@ -38,7 +39,7 @@ Benchmark suite executing on the following system:
     <td style="white-space: nowrap">1.20.4</td>
   </tr><tr>
     <th style="white-space: nowrap">Erlang Version</th>
-    <td style="white-space: nowrap">28.5.0.6</td>
+    <td style="white-space: nowrap">29.0.4</td>
   </tr>
 </table>
 
@@ -79,20 +80,20 @@ Run Time
 
   <tr>
     <td style="white-space: nowrap">indexed registration</td>
-    <td style="white-space: nowrap; text-align: right">6.47 K</td>
-    <td style="white-space: nowrap; text-align: right">0.154 ms</td>
-    <td style="white-space: nowrap; text-align: right">&plusmn;6.55%</td>
-    <td style="white-space: nowrap; text-align: right">0.153 ms</td>
-    <td style="white-space: nowrap; text-align: right">0.190 ms</td>
+    <td style="white-space: nowrap; text-align: right">2.77 K</td>
+    <td style="white-space: nowrap; text-align: right">0.36 ms</td>
+    <td style="white-space: nowrap; text-align: right">&plusmn;401.11%</td>
+    <td style="white-space: nowrap; text-align: right">0.24 ms</td>
+    <td style="white-space: nowrap; text-align: right">1.60 ms</td>
   </tr>
 
   <tr>
     <td style="white-space: nowrap">incremental registration</td>
-    <td style="white-space: nowrap; text-align: right">0.149 K</td>
-    <td style="white-space: nowrap; text-align: right">6.72 ms</td>
-    <td style="white-space: nowrap; text-align: right">&plusmn;1.62%</td>
-    <td style="white-space: nowrap; text-align: right">6.71 ms</td>
-    <td style="white-space: nowrap; text-align: right">6.96 ms</td>
+    <td style="white-space: nowrap; text-align: right">0.108 K</td>
+    <td style="white-space: nowrap; text-align: right">9.27 ms</td>
+    <td style="white-space: nowrap; text-align: right">&plusmn;46.27%</td>
+    <td style="white-space: nowrap; text-align: right">8.22 ms</td>
+    <td style="white-space: nowrap; text-align: right">35.94 ms</td>
   </tr>
 
 </table>
@@ -107,14 +108,14 @@ Run Time Comparison
     <th style="text-align: right">Slower</th>
   <tr>
     <td style="white-space: nowrap">indexed registration</td>
-    <td style="white-space: nowrap;text-align: right">6.47 K</td>
+    <td style="white-space: nowrap;text-align: right">2.77 K</td>
     <td>&nbsp;</td>
   </tr>
 
   <tr>
     <td style="white-space: nowrap">incremental registration</td>
-    <td style="white-space: nowrap; text-align: right">0.149 K</td>
-    <td style="white-space: nowrap; text-align: right">43.47x</td>
+    <td style="white-space: nowrap; text-align: right">0.108 K</td>
+    <td style="white-space: nowrap; text-align: right">25.69x</td>
   </tr>
 
 </table>
@@ -131,13 +132,13 @@ Memory Usage
   </tr>
   <tr>
     <td style="white-space: nowrap">indexed registration</td>
-    <td style="white-space: nowrap">0.185 MB</td>
+    <td style="white-space: nowrap">0.186 MB</td>
     <td>&nbsp;</td>
   </tr>
     <tr>
     <td style="white-space: nowrap">incremental registration</td>
     <td style="white-space: nowrap">6.61 MB</td>
-    <td>35.67x</td>
+    <td>35.63x</td>
   </tr>
 </table>
 
@@ -158,8 +159,8 @@ Reduction Count
   </tr>
     <tr>
     <td style="white-space: nowrap">incremental registration</td>
-    <td style="white-space: nowrap">499.22 K</td>
-    <td>44.57x</td>
+    <td style="white-space: nowrap">498.74 K</td>
+    <td>44.52x</td>
   </tr>
 </table>
 
@@ -180,20 +181,20 @@ Run Time
 
   <tr>
     <td style="white-space: nowrap">indexed registration</td>
-    <td style="white-space: nowrap; text-align: right">1.24 K</td>
-    <td style="white-space: nowrap; text-align: right">0.80 ms</td>
-    <td style="white-space: nowrap; text-align: right">&plusmn;4.54%</td>
-    <td style="white-space: nowrap; text-align: right">0.79 ms</td>
-    <td style="white-space: nowrap; text-align: right">0.91 ms</td>
+    <td style="white-space: nowrap; text-align: right">1.01 K</td>
+    <td style="white-space: nowrap; text-align: right">0.99 ms</td>
+    <td style="white-space: nowrap; text-align: right">&plusmn;16.57%</td>
+    <td style="white-space: nowrap; text-align: right">0.92 ms</td>
+    <td style="white-space: nowrap; text-align: right">1.54 ms</td>
   </tr>
 
   <tr>
     <td style="white-space: nowrap">incremental registration</td>
-    <td style="white-space: nowrap; text-align: right">0.00611 K</td>
-    <td style="white-space: nowrap; text-align: right">163.65 ms</td>
-    <td style="white-space: nowrap; text-align: right">&plusmn;0.79%</td>
-    <td style="white-space: nowrap; text-align: right">163.18 ms</td>
-    <td style="white-space: nowrap; text-align: right">168.58 ms</td>
+    <td style="white-space: nowrap; text-align: right">0.00467 K</td>
+    <td style="white-space: nowrap; text-align: right">213.94 ms</td>
+    <td style="white-space: nowrap; text-align: right">&plusmn;11.04%</td>
+    <td style="white-space: nowrap; text-align: right">207.76 ms</td>
+    <td style="white-space: nowrap; text-align: right">274.49 ms</td>
   </tr>
 
 </table>
@@ -208,14 +209,14 @@ Run Time Comparison
     <th style="text-align: right">Slower</th>
   <tr>
     <td style="white-space: nowrap">indexed registration</td>
-    <td style="white-space: nowrap;text-align: right">1.24 K</td>
+    <td style="white-space: nowrap;text-align: right">1.01 K</td>
     <td>&nbsp;</td>
   </tr>
 
   <tr>
     <td style="white-space: nowrap">incremental registration</td>
-    <td style="white-space: nowrap; text-align: right">0.00611 K</td>
-    <td style="white-space: nowrap; text-align: right">203.74x</td>
+    <td style="white-space: nowrap; text-align: right">0.00467 K</td>
+    <td style="white-space: nowrap; text-align: right">217.11x</td>
   </tr>
 
 </table>
@@ -238,7 +239,7 @@ Memory Usage
     <tr>
     <td style="white-space: nowrap">incremental registration</td>
     <td style="white-space: nowrap">163.37 MB</td>
-    <td>171.7x</td>
+    <td>171.83x</td>
   </tr>
 </table>
 
@@ -254,13 +255,13 @@ Reduction Count
   </tr>
   <tr>
     <td style="white-space: nowrap">indexed registration</td>
-    <td style="white-space: nowrap">0.0579 M</td>
+    <td style="white-space: nowrap">0.0593 M</td>
     <td>&nbsp;</td>
   </tr>
     <tr>
     <td style="white-space: nowrap">incremental registration</td>
     <td style="white-space: nowrap">12.35 M</td>
-    <td>213.39x</td>
+    <td>208.44x</td>
   </tr>
 </table>
 
@@ -281,20 +282,20 @@ Run Time
 
   <tr>
     <td style="white-space: nowrap">indexed registration</td>
-    <td style="white-space: nowrap; text-align: right">614.30</td>
-    <td style="white-space: nowrap; text-align: right">1.63 ms</td>
-    <td style="white-space: nowrap; text-align: right">&plusmn;5.04%</td>
-    <td style="white-space: nowrap; text-align: right">1.61 ms</td>
-    <td style="white-space: nowrap; text-align: right">1.85 ms</td>
+    <td style="white-space: nowrap; text-align: right">479.59</td>
+    <td style="white-space: nowrap; text-align: right">0.00209 s</td>
+    <td style="white-space: nowrap; text-align: right">&plusmn;23.42%</td>
+    <td style="white-space: nowrap; text-align: right">0.00200 s</td>
+    <td style="white-space: nowrap; text-align: right">0.00303 s</td>
   </tr>
 
   <tr>
     <td style="white-space: nowrap">incremental registration</td>
-    <td style="white-space: nowrap; text-align: right">1.49</td>
-    <td style="white-space: nowrap; text-align: right">670.04 ms</td>
-    <td style="white-space: nowrap; text-align: right">&plusmn;0.49%</td>
-    <td style="white-space: nowrap; text-align: right">670.02 ms</td>
-    <td style="white-space: nowrap; text-align: right">674.81 ms</td>
+    <td style="white-space: nowrap; text-align: right">0.77</td>
+    <td style="white-space: nowrap; text-align: right">1.29 s</td>
+    <td style="white-space: nowrap; text-align: right">&plusmn;47.98%</td>
+    <td style="white-space: nowrap; text-align: right">1.05 s</td>
+    <td style="white-space: nowrap; text-align: right">2.20 s</td>
   </tr>
 
 </table>
@@ -309,14 +310,14 @@ Run Time Comparison
     <th style="text-align: right">Slower</th>
   <tr>
     <td style="white-space: nowrap">indexed registration</td>
-    <td style="white-space: nowrap;text-align: right">614.30</td>
+    <td style="white-space: nowrap;text-align: right">479.59</td>
     <td>&nbsp;</td>
   </tr>
 
   <tr>
     <td style="white-space: nowrap">incremental registration</td>
-    <td style="white-space: nowrap; text-align: right">1.49</td>
-    <td style="white-space: nowrap; text-align: right">411.61x</td>
+    <td style="white-space: nowrap; text-align: right">0.77</td>
+    <td style="white-space: nowrap; text-align: right">619.69x</td>
   </tr>
 
 </table>
@@ -338,8 +339,8 @@ Memory Usage
   </tr>
     <tr>
     <td style="white-space: nowrap">incremental registration</td>
-    <td style="white-space: nowrap">652.62 MB</td>
-    <td>332.67x</td>
+    <td style="white-space: nowrap">652.70 MB</td>
+    <td>333.12x</td>
   </tr>
 </table>
 
@@ -361,7 +362,7 @@ Reduction Count
     <tr>
     <td style="white-space: nowrap">incremental registration</td>
     <td style="white-space: nowrap">49.36 M</td>
-    <td>416.58x</td>
+    <td>416.96x</td>
   </tr>
 </table>
 
@@ -382,20 +383,20 @@ Run Time
 
   <tr>
     <td style="white-space: nowrap">indexed registration</td>
-    <td style="white-space: nowrap; text-align: right">305.39</td>
-    <td style="white-space: nowrap; text-align: right">0.00327 s</td>
-    <td style="white-space: nowrap; text-align: right">&plusmn;4.47%</td>
-    <td style="white-space: nowrap; text-align: right">0.00321 s</td>
-    <td style="white-space: nowrap; text-align: right">0.00361 s</td>
+    <td style="white-space: nowrap; text-align: right">197.63</td>
+    <td style="white-space: nowrap; text-align: right">0.00506 s</td>
+    <td style="white-space: nowrap; text-align: right">&plusmn;53.39%</td>
+    <td style="white-space: nowrap; text-align: right">0.00478 s</td>
+    <td style="white-space: nowrap; text-align: right">0.0140 s</td>
   </tr>
 
   <tr>
     <td style="white-space: nowrap">incremental registration</td>
-    <td style="white-space: nowrap; text-align: right">0.38</td>
-    <td style="white-space: nowrap; text-align: right">2.60 s</td>
-    <td style="white-space: nowrap; text-align: right">&plusmn;0.07%</td>
-    <td style="white-space: nowrap; text-align: right">2.60 s</td>
-    <td style="white-space: nowrap; text-align: right">2.60 s</td>
+    <td style="white-space: nowrap; text-align: right">0.199</td>
+    <td style="white-space: nowrap; text-align: right">5.04 s</td>
+    <td style="white-space: nowrap; text-align: right">&plusmn;0.00%</td>
+    <td style="white-space: nowrap; text-align: right">5.04 s</td>
+    <td style="white-space: nowrap; text-align: right">5.04 s</td>
   </tr>
 
 </table>
@@ -410,14 +411,14 @@ Run Time Comparison
     <th style="text-align: right">Slower</th>
   <tr>
     <td style="white-space: nowrap">indexed registration</td>
-    <td style="white-space: nowrap;text-align: right">305.39</td>
+    <td style="white-space: nowrap;text-align: right">197.63</td>
     <td>&nbsp;</td>
   </tr>
 
   <tr>
     <td style="white-space: nowrap">incremental registration</td>
-    <td style="white-space: nowrap; text-align: right">0.38</td>
-    <td style="white-space: nowrap; text-align: right">794.92x</td>
+    <td style="white-space: nowrap; text-align: right">0.199</td>
+    <td style="white-space: nowrap; text-align: right">995.23x</td>
   </tr>
 
 </table>
@@ -440,7 +441,7 @@ Memory Usage
     <tr>
     <td style="white-space: nowrap">incremental registration</td>
     <td style="white-space: nowrap">2.55 GB</td>
-    <td>645.82x</td>
+    <td>646.39x</td>
   </tr>
 </table>
 
@@ -462,6 +463,6 @@ Reduction Count
     <tr>
     <td style="white-space: nowrap">incremental registration</td>
     <td style="white-space: nowrap">197.10 M</td>
-    <td>865.94x</td>
+    <td>865.81x</td>
   </tr>
 </table>

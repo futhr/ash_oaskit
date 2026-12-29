@@ -13,6 +13,9 @@ dependencies. It replaces the former `scripts/benchmark_generation.exs` timer.
 The generated reports live in `bench/output/`, are committed with the benchmark
 source, and appear in ExDoc's **Benchmarks** group:
 
+- [Tag updates](output/tags.md) compare 10 or 100 individual changes with one
+  batch. Each name occurs twice. Both jobs must preserve the 100 paths and
+  return exactly the last definition of each name, in first appearance order.
 - [Path registration](output/paths.md): compare repeated calls to the retained
   incremental API with indexed bulk registration at 100, 500, 1,000, and 2,000 paths.
 - [Schema reference checks](output/references.md): measure the current validator

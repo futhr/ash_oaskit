@@ -184,6 +184,7 @@ defmodule AshOaskit.MixProject do
         "bench/benchmarks.md": [title: "Benchmark Methodology"],
         "bench/output/paths.md": [title: "Path Registration"],
         "bench/output/references.md": [title: "Schema Reference Checks"],
+        "bench/output/tags.md": [title: "Tag Updates"],
         "bench/output/yaml.md": [title: "YAML Export"],
         "CHANGELOG.md": [title: "Changelog"],
         "CONTRIBUTING.md": [title: "Contributing"],

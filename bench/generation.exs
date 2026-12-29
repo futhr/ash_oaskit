@@ -2,6 +2,7 @@
 alias AshOaskit.Core.PathRegistry
 alias AshOaskit.Core.SchemaRef
 alias AshOaskit.SchemaBuilder
+alias AshOaskit.SpecModifier
 alias Benchee.Formatters.Markdown
 
 for app <- [:benchee, :benchee_markdown] do
@@ -54,6 +55,42 @@ run = fn name, title, description, jobs, inputs ->
       ]
   )
 end
+
+tag_inputs =
+  Enum.map([10, 100], fn size ->
+    paths = Map.new(1..100, &{"/items#{&1}", %{"get" => %{"operationId" => "op#{&1}"}}})
+    spec = %{"paths" => paths, "tags" => [%{"name" => "Group 1"}]}
+
+    changes =
+      Enum.map(1..size, fn i ->
+        %{"name" => "Group #{1 + rem(i - 1, div(size, 2))}", "description" => "Revision #{i}"}
+      end)
+
+    {"#{size} edits", {spec, changes}}
+  end)
+
+single = fn {spec, changes} ->
+  Enum.reduce(changes, spec, fn tag, acc ->
+    SpecModifier.add_tag(acc, tag["name"], description: tag["description"])
+  end)
+end
+
+batch = fn {spec, changes} -> SpecModifier.add_tags(spec, changes) end
+
+for {_, {spec, changes} = input} <- tag_inputs do
+  result = batch.(input)
+  true = result === single.(input)
+  true = result["paths"] === spec["paths"]
+  true = result["tags"] === Enum.drop(changes, div(length(changes), 2))
+end
+
+run.(
+  "tags",
+  "Replacing tag descriptions",
+  "Each name occurs twice. Compare successive modifiers with a single batch on a document with 100 paths.",
+  %{"individual tags" => single, "one batch" => batch},
+  tag_inputs
+)
 
 path_inputs =
   Enum.map([100, 500, 1000, 2000], fn size ->
