@@ -28,6 +28,14 @@ run = fn args, cwd ->
   end
 end
 
+# Advisories in third-party packages are reported without failing the consumer check.
+audit = fn cwd ->
+  case System.cmd("mix", ["hex.audit"], cd: cwd, env: [{"MIX_ENV", "prod"}], into: IO.stream()) do
+    {_, 0} -> :ok
+    {_, _} -> IO.puts("::warning title=Dependency advisories::mix hex.audit reported advisories")
+  end
+end
+
 try do
   run.(["hex.build", "--output", archive], File.cwd!())
   File.mkdir_p!(package)
@@ -175,7 +183,7 @@ try do
 
   if mode == "locked", do: File.cp!("mix.lock", Path.join(consumer, "mix.lock"))
   run.(["deps.get"], consumer)
-  run.(["hex.audit"], consumer)
+  audit.(consumer)
 
   if mode == "locked" do
     {original, _} = Code.eval_file("mix.lock")

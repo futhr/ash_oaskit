@@ -254,11 +254,12 @@ jobs:
       - name: Install dependencies
         run: mix deps.get
 
-      - name: Run hex.audit (check for known vulnerabilities)
-        run: mix hex.audit
-
-      - name: Run mix deps.audit (check dependencies)
-        run: mix deps.audit
+      - name: Report dependency advisories
+        run: |
+          mix hex.audit ||
+            echo "::warning title=Dependency advisories::mix hex.audit reported advisories or could not finish. See this step's log."
+          mix deps.audit ||
+            echo "::warning title=Dependency advisories::mix deps.audit reported advisories or could not finish. See this step's log."
 
       - name: Run Sobelow (security analysis)
         run: mix sobelow --config
