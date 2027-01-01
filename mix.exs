@@ -85,7 +85,7 @@ defmodule AshOaskit.MixProject do
       {:decimal, ">= 3.2.1 and < 4.0.0"},
 
       # OpenAPI spec normalization, validation, and rendering
-      {:oaskit, "~> 0.18.0"},
+      {:oaskit, "~> 0.19.0"},
       # JSV 0.28 is the first line that allows idna 8.
       {:jsv, ">= 0.28.0 and < 1.0.0"},
 
